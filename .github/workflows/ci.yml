@@ -94,7 +94,7 @@ jobs:
           name: neonatal-v20-patient-screen-browser-print
           path: ${{ runner.temp }}/neonatal-patient-screen
           if-no-files-found: error
-      - run: npm run test:neonatal:v20 -- --maxWorkers=2
+      - run: npm run test:neonatal:v22 -- --maxWorkers=2
       - name: Browser acceptance v20 checkbox labels and reasonable input bounds
         if: github.ref_name == 'feat/neonatal-v20-checkbox-guidance-20261104' || github.head_ref == 'feat/neonatal-v20-checkbox-guidance-20261104'
         env:

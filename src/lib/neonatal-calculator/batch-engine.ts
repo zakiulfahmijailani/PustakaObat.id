@@ -1,23 +1,49 @@
-import { calculateRecommendations } from "./recommendation-engine";
-import { evaluateActualRegimen, evaluateRegimen } from "./evaluation-engine";
-import { validatePatientInput, validateRegimenEvaluationInput } from "./validation";
-import type {
-  ActualRegimenEvaluationResult,
-  Antibiotic,
-  CalculatorResult,
-  PatientInput,
-  RegimenEvaluationInput,
-  RegimenEvaluationResult,
-} from "./types";
+import {
+  ANTIBIOTIC_LABELS,
+  MAX_POSTNATAL_AGE_DAYS,
+  MARKER_NOTES,
+  MARKER_NOT_NEONATE,
+  MARKER_PPK_SYOK,
+  REFERENCE_NAMES,
+  REFERENCE_ORDER,
+  WARNING_SEVERITY_LABELS,
+  WARNING_SEVERITY_ORDER,
+} from "./constants";
+import {
+  checkExtremeDose,
+  evaluateActualAgainstRegimen,
+  evaluateManualAgainstRegimen,
+  formatExtremeDoseAboveText,
+  formatExtremeDoseBelowText,
+} from "./evaluation-engine";
+import {
+  formatAgeWeeks,
+  formatIntervalHours,
+  formatIntervalRange,
+  formatNumber,
+  formatRange,
+  round3,
+} from "./formatters";
+import { calculateTotalGestationalAgeWeeks } from "./pma";
+import { buildRecommendationsFromSafeInput } from "./recommendation-engine";
+import {
+  buildCompactSummaryRows,
+  buildBatchInterpretations,
+  computeBatchStatistics,
+  type BatchRecord,
+  type BatchStatistics,
+  type CompactSummaryRow,
+  type InterpretationSection,
+} from "./statistics";
+import type { Antibiotic, CalculatorResult, MeasureEvaluation, PatientInput } from "./types";
 
 export const BATCH_SHEET_NAME = "Data Pasien";
 export const BATCH_MAX_ROWS = 1_000;
 
-export const BATCH_COLUMNS = [
+export const BATCH_TEMPLATE_COLUMNS = [
   "kode_pasien",
   "antibiotik",
   "usia_gestasi_lahir_minggu",
-  "usia_gestasi_lahir_hari",
   "usia_pascalahir_hari",
   "berat_badan_kg",
   "kreatinin_serum_mg_dl",
@@ -31,59 +57,110 @@ export const BATCH_COLUMNS = [
   "frekuensi_manual_max_jam",
   "dosis_aktual_mg",
   "frekuensi_aktual_jam",
+  "usia_gestasi_lahir_hari",
 ] as const;
 
-export type BatchColumn = (typeof BATCH_COLUMNS)[number];
+export type BatchTemplateColumn = (typeof BATCH_TEMPLATE_COLUMNS)[number];
 
-export const BATCH_COLUMN_LABELS: Record<BatchColumn, string> = {
-  kode_pasien: "Kode pasien",
-  antibiotik: "Antibiotik",
-  usia_gestasi_lahir_minggu: "Usia gestasi saat lahir — minggu",
-  usia_gestasi_lahir_hari: "Usia gestasi saat lahir — tambahan hari",
-  usia_pascalahir_hari: "Usia pascalahir (hari)",
-  berat_badan_kg: "Berat badan saat ini (kg)",
-  kreatinin_serum_mg_dl: "Kreatinin serum (mg/dL)",
-  produksi_urin_ml_kg_jam: "Produksi urin (mL/kg/jam)",
-  hipotermia_terapeutik: "Hipotermia terapeutik",
-  terapi_cox_inhibitor: "Terapi indometasin/ibuprofen",
-  sepsis_berat: "Dugaan sepsis berat (khusus vankomisin)",
-  dosis_manual_min_mg: "Dosis manual batas bawah (mg)",
-  dosis_manual_max_mg: "Dosis manual batas atas (mg)",
-  frekuensi_manual_min_jam: "Frekuensi manual paling sering (interval dalam jam)",
-  frekuensi_manual_max_jam: "Frekuensi manual paling jarang (interval dalam jam)",
-  dosis_aktual_mg: "Dosis aktual per pemberian (mg)",
-  frekuensi_aktual_jam: "Frekuensi aktual (interval dalam jam)",
-} as const;
+export const BATCH_TEMPLATE_EXAMPLES: ReadonlyArray<ReadonlyArray<string | number>> = [
+  ["CONTOH-hapus baris ini", "Gentamisin", 32, 3, 1.5, "", "", "Tidak", "Tidak", "Tidak", 7.5, 11.25, 24, 48, 10, 24, 4],
+  ["CONTOH-hapus baris ini", "Vankomisin", 30, 5, 1.2, 0.4, 2.0, "Tidak", "Tidak", "Ya", 15, 18, 12, 12, 18, 12, ""],
+];
 
-export type BatchManualInput = Omit<RegimenEvaluationInput, "actualDoseMg" | "actualIntervalHours">;
+export const BATCH_TEMPLATE_INSTRUCTIONS: ReadonlyArray<readonly [BatchTemplateColumn, string]> = [
+  ["kode_pasien", "WAJIB. Kode pasien unik tanpa nama, nomor rekam medis, atau tanggal lahir (mis. Pasien 1). Baris yang kode pasiennya diawali kata 'CONTOH' diabaikan otomatis."],
+  ["antibiotik", "WAJIB. Gentamisin, Amikasin, atau Vankomisin. Huruf besar/kecil tidak berpengaruh, tetapi ejaan harus persis (mis. 'Gentamycin' tidak dikenali dan barisnya dilewati)."],
+  ["usia_gestasi_lahir_minggu", "WAJIB. Usia gestasi saat lahir dalam minggu LENGKAP (bilangan bulat). Contoh 32 minggu 4 hari: isi 32 di kolom ini dan 4 di kolom usia_gestasi_lahir_hari. Rentang 22-43 minggu."],
+  ["usia_pascalahir_hari", "WAJIB. Usia pascalahir dalam hari (bilangan bulat 0-28; hari lahir = 0). Baris di atas 28 hari dilewati."],
+  ["berat_badan_kg", "WAJIB. Berat badan saat pemberian dalam KILOGRAM (0,3-10 kg; mis. 1,72 untuk 1720 gram)."],
+  ["kreatinin_serum_mg_dl", "OPSIONAL. Kreatinin serum dalam mg/dL (nilai dalam µmol/L dibagi 88,4). Bila kosong, gangguan ginjal tidak dapat dinilai dan hal ini ditandai pada hasil."],
+  ["produksi_urin_ml_kg_jam", "OPSIONAL. Produksi urin dalam mL/kg/jam. Dipakai untuk kriteria gangguan ginjal UNC: <0,5 mL/kg/jam, atau <1 mL/kg/jam bersama kreatinin serum ≥0,5 mg/dL."],
+  ["hipotermia_terapeutik", "OPSIONAL. Ya atau Tidak (kosong = Tidak). Mengubah interval ANMF gentamisin dan amikasin, dan menambah catatan pemantauan kadar vankomisin. Rujukan lain tidak mengatur hipotermia."],
+  ["terapi_cox_inhibitor", "OPSIONAL. Ya atau Tidak (kosong = Tidak): sedang mendapat indometasin atau ibuprofen. Memperpanjang interval ANMF gentamisin dan amikasin 12 jam. Rujukan lain tidak mengatur hal ini."],
+  ["sepsis_berat", "OPSIONAL, khusus vankomisin. Ya atau Tidak (kosong = Tidak): dugaan sepsis berat (termasuk MRSA), infeksi tulang, meningitis, atau endokarditis. Hanya menambah catatan dosis muatan ANMF; tidak mengubah angka."],
+  ["dosis_manual_min_mg", "OPSIONAL (hitung manual). Dosis per pemberian, batas bawah (mg). Keempat kolom hitung manual diisi semua atau dikosongkan semua. Hasil hitung manual dibandingkan dengan keempat rujukan."],
+  ["dosis_manual_max_mg", "OPSIONAL (hitung manual). Dosis per pemberian, batas atas (mg). Bila hasil hitungan satu nilai, isi sama dengan batas bawah."],
+  ["frekuensi_manual_min_jam", "OPSIONAL (hitung manual). Frekuensi paling sering, ditulis sebagai interval terpendek dalam jam (setiap ... jam, mis. 24)."],
+  ["frekuensi_manual_max_jam", "OPSIONAL (hitung manual). Frekuensi paling jarang, ditulis sebagai interval terpanjang dalam jam (mis. 48). Bila satu nilai, isi sama dengan kolom sebelumnya."],
+  ["dosis_aktual_mg", "Untuk evaluasi. Dosis per pemberian yang benar-benar diberikan (mg). Diisi bersama frekuensi_aktual_jam; bila keduanya kosong, baris hanya menghasilkan rekomendasi."],
+  ["frekuensi_aktual_jam", "Untuk evaluasi. Frekuensi yang benar-benar diberikan: setiap ... jam (bilangan bulat 1-96, mis. 24)."],
+  ["usia_gestasi_lahir_hari", "OPSIONAL. Tambahan hari usia gestasi saat lahir (bilangan bulat 0-6; kosong = 0)."],
+];
 
-export type BatchSuccessRow = {
-  status: "berhasil";
+export const BATCH_BASIC_HEADERS = [
+  "Kode Pasien",
+  "Antibiotik",
+  "Usia Gestasi saat Lahir",
+  "Usia Pascalahir (hari)",
+  "Usia Pascamenstruasi (PMA)",
+  "Berat Badan (kg)",
+  "Fungsi Ginjal",
+  "Dosis Aktual (mg)",
+  "Dosis Aktual (mg/kg per pemberian)",
+  "Frekuensi Aktual",
+  "Dosis Harian Aktual (mg/kg/hari)",
+  "Dosis Hitung Manual (mg)",
+  "Frekuensi Hitung Manual",
+] as const;
+
+export const BATCH_RECOMMENDATION_HEADERS: readonly string[] = REFERENCE_ORDER.flatMap((code) => {
+  const name = REFERENCE_NAMES[code];
+  return [`Dosis ${name} (mg)`, `Frekuensi ${name}`, `Dosis Harian ${name} (mg/kg/hari)`];
+});
+
+export const BATCH_CATEGORY_HEADERS: readonly string[] = [
+  ...REFERENCE_ORDER.flatMap((code) => {
+    const name = REFERENCE_NAMES[code];
+    return [
+      `Dosis Aktual terhadap ${name}`,
+      `Frekuensi Aktual terhadap ${name}`,
+      `Dosis Harian Aktual terhadap ${name}`,
+    ];
+  }),
+  ...REFERENCE_ORDER.flatMap((code) => {
+    const name = REFERENCE_NAMES[code];
+    return [`Dosis Manual terhadap ${name}`, `Frekuensi Manual terhadap ${name}`];
+  }),
+];
+
+export const BATCH_RESULT_HEADERS: readonly string[] = [
+  ...BATCH_BASIC_HEADERS,
+  ...BATCH_RECOMMENDATION_HEADERS,
+  ...BATCH_CATEGORY_HEADERS,
+];
+
+export const BATCH_GLOSSARY_TERMS: ReadonlyArray<readonly [string, string]> = [
+  ["Sesuai", "Di dalam rentang yang tertulis di rujukan (tanpa toleransi). Rujukan bernilai tunggal dinilai terhadap nilai itu."],
+  ["Di atas rentang / Di bawah rentang", "Dosis per pemberian atau dosis harian di atas batas atas / di bawah batas bawah rujukan; selisih ditulis dalam mg (atau mg/kg/hari) dan % terhadap batas yang dilewati."],
+  ["Lebih sering / Lebih jarang", "Frekuensi lebih sering (interval lebih pendek) / lebih jarang (interval lebih panjang) dari rujukan; selisih dalam dosis/hari (24 ÷ interval) dan %, beserta selisih interval dalam jam."],
+  ["Tidak dapat dinilai", "Rujukan tidak mengatur keadaan ini, atau kriteria gangguan ginjal UNC terpenuhi (semua rujukan meminta penyesuaian dari kadar obat)."],
+  ["Dosis harian", "Dosis per pemberian × 24 ÷ interval (mg/kg/hari). Untuk rujukan yang menulis dosis per hari, dosis per pemberian diturunkan sebaliknya."],
+  ["Frekuensi", "Ditulis 'tiap X jam' (interval antardosis)."],
+  ["Penyimpangan", "Selisih dari batas rentang rujukan terdekat (0 bila di dalam rentang); positif = di atas batas atas, negatif = di bawah batas bawah."],
+  ["n, p, W", "n = jumlah pasien; p = nilai p uji dua sisi (bermakna bila p<0,05); W = statistik uji normalitas Shapiro-Wilk."],
+  [MARKER_PPK_SYOK, MARKER_NOTES[MARKER_PPK_SYOK]],
+  [MARKER_NOT_NEONATE, MARKER_NOTES[MARKER_NOT_NEONATE]],
+];
+
+export type BatchWarningItem = {
   sourceRow: number;
   patientCode: string;
-  calculator: CalculatorResult;
-  actualEvaluation: ActualRegimenEvaluationResult | null;
-  manualInput?: BatchManualInput | null;
-  manualEvaluation: RegimenEvaluationResult | null;
-  warnings: string[];
+  severity: "PERINGATAN" | "PERHATIAN" | "INFORMASI";
+  message: string;
 };
-
-export type BatchErrorRow = {
-  status: "gagal";
-  sourceRow: number;
-  patientCode: string;
-  errors: string[];
-};
-
-export type BatchResultRow = BatchSuccessRow | BatchErrorRow;
 
 export type BatchProcessingResult = {
-  rows: BatchResultRow[];
-  ignoredRows: number;
-  candidateRows: number;
-  successCount: number;
-  errorCount: number;
-  warningCount: number;
+  records: BatchRecord[];
+  skippedWarnings: string[];
+  allWarnings: BatchWarningItem[];
+  statistics: BatchStatistics;
+  compactSummary: CompactSummaryRow[];
+  interpretations: InterpretationSection[];
+  totalDataRowsRead: number;
+  ignoredExampleRows: number;
+  processedCount: number;
+  skippedCount: number;
+  resultsByCode: Record<string, CalculatorResult>;
 };
 
 function textValue(value: unknown): string {
@@ -91,289 +168,397 @@ function textValue(value: unknown): string {
   return String(value).trim();
 }
 
-function normalizeHeader(value: unknown): string {
-  return textValue(value).toLowerCase().replace(/\s+/g, "_");
-}
-
-function isBlank(value: unknown): boolean {
-  return textValue(value) === "";
-}
-
-function parseNumber(
-  value: unknown,
-  label: string,
-  errors: string[],
-  required: boolean,
-): number | null {
-  if (isBlank(value)) {
-    if (required) errors.push(`${label} wajib diisi.`);
-    return null;
+function parseOptionalNumber(value: unknown): { ok: true; value: number | null } | { ok: false } {
+  if (value === null || value === undefined) return { ok: true, value: null };
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? { ok: true, value } : { ok: true, value: null };
   }
-  const raw = typeof value === "string" ? value.trim().replace(",", ".") : value;
-  const parsed = typeof raw === "number" ? raw : Number(raw);
-  if (!Number.isFinite(parsed)) {
-    errors.push(`${label} harus berupa angka.`);
-    return null;
+  const s = String(value).trim().replace(",", ".");
+  if (s === "" || s.toLowerCase() === "nan" || s.toLowerCase() === "none") {
+    return { ok: true, value: null };
   }
-  return parsed;
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return { ok: false };
+  const n = Number(s);
+  return Number.isFinite(n) ? { ok: true, value: n } : { ok: false };
 }
 
-function parseBoolean(value: unknown, label: string, errors: string[]): boolean {
-  if (isBlank(value)) return false;
-  const normalized = textValue(value).toLowerCase();
-  if (["ya", "yes", "true", "1"].includes(normalized)) return true;
-  if (["tidak", "no", "false", "0"].includes(normalized)) return false;
-  errors.push(`${label} harus Ya atau Tidak.`);
-  return false;
+function isTrueFlag(value: unknown): boolean {
+  const s = textValue(value).toLowerCase();
+  return s === "ya" || s === "yes" || s === "y" || s === "true" || s === "1" || s === "benar";
 }
 
-function parseAntibiotic(value: unknown, errors: string[]): Antibiotic | null {
-  const normalized = textValue(value).toLowerCase();
-  if (["gentamisin", "amikasin", "vankomisin"].includes(normalized)) {
-    return normalized as Antibiotic;
-  }
-  errors.push("Antibiotik harus Gentamisin, Amikasin, atau Vankomisin.");
-  return null;
+function isValidIntervalHours(value: number | null): value is number {
+  return value !== null && Math.abs(value - Math.round(value)) <= 1e-9 && value >= 1 && value <= 96;
 }
 
-function getRecord(
+function getColumnValue(
   row: readonly unknown[],
-  headerIndex: ReadonlyMap<BatchColumn, number>,
-): Record<BatchColumn, unknown> {
-  return Object.fromEntries(
-    BATCH_COLUMNS.map((column) => [column, row[headerIndex.get(column) ?? -1]]),
-  ) as Record<BatchColumn, unknown>;
+  headerMap: ReadonlyMap<string, number>,
+  col: string,
+): unknown {
+  const idx = headerMap.get(col);
+  return idx === undefined ? undefined : row[idx];
 }
 
-function parseManualEvaluation(
-  record: Record<BatchColumn, unknown>,
-  errors: string[],
-  incompleteErrors: string[],
-): BatchManualInput | null {
-  const manualColumns = [
-    "dosis_manual_min_mg",
-    "dosis_manual_max_mg",
-    "frekuensi_manual_min_jam",
-    "frekuensi_manual_max_jam",
-  ] as const;
-  const anyManual = manualColumns.some((column) => !isBlank(record[column]));
-  if (!anyManual) return null;
-  if (manualColumns.some((column) => isBlank(record[column]))) {
-    incompleteErrors.push(
-      "Hitung manual harus diisi lengkap (dosis batas bawah dan atas, frekuensi paling sering dan paling jarang) atau dikosongkan semua.",
-    );
-    return null;
-  }
-
-  const manualDoseMinMg = parseNumber(record.dosis_manual_min_mg, BATCH_COLUMN_LABELS.dosis_manual_min_mg, errors, true);
-  const manualDoseMaxMg = parseNumber(record.dosis_manual_max_mg, BATCH_COLUMN_LABELS.dosis_manual_max_mg, errors, true);
-  const manualIntervalMinHours = parseNumber(record.frekuensi_manual_min_jam, BATCH_COLUMN_LABELS.frekuensi_manual_min_jam, incompleteErrors, true);
-  const manualIntervalMaxHours = parseNumber(record.frekuensi_manual_max_jam, BATCH_COLUMN_LABELS.frekuensi_manual_max_jam, incompleteErrors, true);
-  if (manualIntervalMinHours !== null && manualIntervalMaxHours !== null &&
-      (!Number.isInteger(manualIntervalMinHours) || !Number.isInteger(manualIntervalMaxHours) ||
-       manualIntervalMinHours < 1 || manualIntervalMaxHours > 96 || manualIntervalMinHours > manualIntervalMaxHours)) {
-    incompleteErrors.push("Frekuensi hitung manual harus bilangan bulat 1–96 jam, dan paling sering tidak boleh lebih besar dari paling jarang.");
-  }
-  if (
-    manualDoseMinMg === null ||
-    manualDoseMaxMg === null ||
-    manualIntervalMinHours === null ||
-    manualIntervalMaxHours === null
-  ) {
-    return null;
-  }
-
-  return {
-    manualDoseMinMg,
-    manualDoseMaxMg,
-    manualIntervalMinHours,
-    manualIntervalMaxHours,
-  };
+function normalizeSentenceText(text: string): string {
+  return text.replace(/\n/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Processes an uploaded Excel/CSV table matching v22 reference `proses_dataframe` identically.
+ */
 export function processBatchTable(table: readonly (readonly unknown[])[]): BatchProcessingResult {
-  if (table.length === 0) throw new Error("Sheet 'Data Pasien' kosong.");
-  const headers = table[0].map(normalizeHeader);
-  const headerIndex = new Map<BatchColumn, number>();
-  for (const column of BATCH_COLUMNS) {
-    const index = headers.indexOf(column);
-    if (column === "usia_gestasi_lahir_hari" && index === -1) continue;
-    if (index === -1) throw new Error(`Kolom wajib '${column}' (${BATCH_COLUMN_LABELS[column]}) tidak ditemukan.`);
-    headerIndex.set(column, index);
+  if (table.length === 0) {
+    throw new Error("Sheet 'Data Pasien' kosong.");
   }
 
-  const nonEmptyRows = table.slice(1).filter((row) => row.some((value) => !isBlank(value)));
-  if (nonEmptyRows.length > BATCH_MAX_ROWS) {
+  const headers = table[0].map((h) => textValue(h));
+  const headerMap = new Map<string, number>();
+  headers.forEach((h, i) => {
+    if (h && !headerMap.has(h)) headerMap.set(h, i);
+  });
+
+  const requiredCols: BatchTemplateColumn[] = [
+    "kode_pasien",
+    "antibiotik",
+    "usia_gestasi_lahir_minggu",
+    "usia_pascalahir_hari",
+    "berat_badan_kg",
+  ];
+  for (const col of requiredCols) {
+    if (!headerMap.has(col)) {
+      throw new Error(`Kolom wajib '${col}' tidak ditemukan.`);
+    }
+  }
+
+  const dataRows = table.slice(1);
+  const nonEmptyCount = dataRows.filter((row) => row.some((v) => textValue(v) !== "")).length;
+  if (nonEmptyCount > BATCH_MAX_ROWS) {
     throw new Error(`Maksimal ${BATCH_MAX_ROWS} baris data per file.`);
   }
 
-  const results: BatchResultRow[] = [];
-  const seenCodes = new Set<string>();
-  let ignoredRows = 0;
+  const records: BatchRecord[] = [];
+  const skippedWarnings: string[] = [];
+  const resultsByCode: Record<string, CalculatorResult> = {};
+  let ignoredExampleRows = 0;
 
-  table.slice(1).forEach((row, index) => {
+  dataRows.forEach((row, index) => {
     const sourceRow = index + 2;
-    if (row.every(isBlank)) return;
-    const record = getRecord(row, headerIndex);
-    const patientCode = textValue(record.kode_pasien);
-    if (patientCode.toUpperCase().startsWith("CONTOH")) {
-      ignoredRows += 1;
+    const code = textValue(getColumnValue(row, headerMap, "kode_pasien"));
+    if (code === "" || code.toLowerCase().startsWith("contoh") || code.toLowerCase() === "nan") {
+      if (code.toLowerCase().startsWith("contoh")) ignoredExampleRows += 1;
       return;
     }
 
-    const errors: string[] = [];
-    if (!patientCode) errors.push("Kode pasien wajib diisi.");
-    if (patientCode.length > 60) errors.push("Kode pasien maksimal 60 karakter.");
-    if (patientCode && seenCodes.has(patientCode.toLowerCase())) {
-      errors.push("Kode pasien duplikat di dalam file.");
+    const skip = (reason: string) => {
+      skippedWarnings.push(`Baris ${sourceRow} (${code}): ${reason} - dilewati.`);
+    };
+
+    const rawAb = textValue(getColumnValue(row, headerMap, "antibiotik"));
+    const abCap = rawAb ? rawAb[0].toUpperCase() + rawAb.slice(1).toLowerCase() : "";
+    const abMap: Record<string, Antibiotic> = {
+      Gentamisin: "gentamisin",
+      Amikasin: "amikasin",
+      Vankomisin: "vankomisin",
+    };
+    const antibiotic = abMap[abCap];
+    if (!antibiotic) {
+      skip(`antibiotik '${rawAb}' tidak dikenali (pilihan: Gentamisin, Amikasin, Vankomisin)`);
+      return;
     }
-    if (patientCode) seenCodes.add(patientCode.toLowerCase());
 
-    const antibiotic = parseAntibiotic(record.antibiotik, errors);
-    const gestationalAgeWeeks = parseNumber(
-      record.usia_gestasi_lahir_minggu,
-      BATCH_COLUMN_LABELS.usia_gestasi_lahir_minggu,
-      errors,
-      true,
-    );
-    const gestationalAgeDays = parseNumber(record.usia_gestasi_lahir_hari, BATCH_COLUMN_LABELS.usia_gestasi_lahir_hari, errors, false);
-    const postnatalAgeDays = parseNumber(
-      record.usia_pascalahir_hari,
-      BATCH_COLUMN_LABELS.usia_pascalahir_hari,
-      errors,
-      true,
-    );
-    const currentWeightKg = parseNumber(record.berat_badan_kg, BATCH_COLUMN_LABELS.berat_badan_kg, errors, true);
-    const serumCreatinineMgDl = parseNumber(
-      record.kreatinin_serum_mg_dl,
-      BATCH_COLUMN_LABELS.kreatinin_serum_mg_dl,
-      errors,
-      false,
-    );
-    const urineOutputMlKgHour = parseNumber(
-      record.produksi_urin_ml_kg_jam,
-      BATCH_COLUMN_LABELS.produksi_urin_ml_kg_jam,
-      errors,
-      false,
-    );
-    if (urineOutputMlKgHour !== null && serumCreatinineMgDl === null) {
-      errors.push("Kreatinin serum wajib diisi jika produksi urin dicantumkan.");
+    const gaParsed = parseOptionalNumber(getColumnValue(row, headerMap, "usia_gestasi_lahir_minggu"));
+    const gaDayParsed = parseOptionalNumber(getColumnValue(row, headerMap, "usia_gestasi_lahir_hari"));
+    const pnaParsed = parseOptionalNumber(getColumnValue(row, headerMap, "usia_pascalahir_hari"));
+    const bbParsed = parseOptionalNumber(getColumnValue(row, headerMap, "berat_badan_kg"));
+
+    const ga = gaParsed.ok ? gaParsed.value : null;
+    const gaDay = gaDayParsed.ok ? gaDayParsed.value : null;
+    const pnaRaw = pnaParsed.ok ? pnaParsed.value : null;
+    const bb = bbParsed.ok ? bbParsed.value : null;
+
+    if (ga === null || pnaRaw === null || bb === null || !gaParsed.ok || !pnaParsed.ok || !bbParsed.ok) {
+      skip("usia gestasi, usia pascalahir, atau berat badan belum diisi");
+      return;
     }
-    const doseBlank = isBlank(record.dosis_aktual_mg);
-    const frequencyBlank = isBlank(record.frekuensi_aktual_jam);
-    const partiallyFilled = doseBlank !== frequencyBlank;
-    if (partiallyFilled) errors.push("Dosis aktual dan frekuensi aktual harus diisi bersama.");
-    const actualDoseMg = parseNumber(record.dosis_aktual_mg, BATCH_COLUMN_LABELS.dosis_aktual_mg, errors, false);
-    const actualIntervalHours = parseNumber(
-      record.frekuensi_aktual_jam,
-      BATCH_COLUMN_LABELS.frekuensi_aktual_jam,
-      errors,
-      false,
-    );
-
-    const patient: PatientInput | null =
-      antibiotic === null ||
-      gestationalAgeWeeks === null ||
-      postnatalAgeDays === null ||
-      currentWeightKg === null
-        ? null
-        : {
-            patientLabel: patientCode,
-            antibiotic,
-            gestationalAgeWeeks,
-            gestationalAgeDays: gestationalAgeDays ?? 0,
-            postnatalAgeDays,
-            currentWeightKg,
-            renalDataAvailable: serumCreatinineMgDl !== null,
-            serumCreatinineMgDl: serumCreatinineMgDl ?? undefined,
-            urineOutputMlKgHour: urineOutputMlKgHour ?? undefined,
-            therapeuticHypothermia: parseBoolean(
-              record.hipotermia_terapeutik,
-              BATCH_COLUMN_LABELS.hipotermia_terapeutik,
-              errors,
-            ),
-            coxInhibitorTherapy: parseBoolean(
-              record.terapi_cox_inhibitor,
-              BATCH_COLUMN_LABELS.terapi_cox_inhibitor,
-              errors,
-            ),
-            severeSepsisOrHighRiskInfection: parseBoolean(
-              record.sepsis_berat,
-              BATCH_COLUMN_LABELS.sepsis_berat,
-              errors,
-            ),
-          };
-
-    const manualWarnings: string[] = [];
-    let manualInput = parseManualEvaluation(
-      record,
-      manualWarnings,
-      errors,
-    );
-
-    let validatedPatient: PatientInput | null = null;
-    if (patient) {
-      const validation = validatePatientInput(patient);
-      if (validation.success) validatedPatient = validation.data;
-      else errors.push(...validation.issues.map((issue) => issue.message));
+    if (!gaDayParsed.ok) {
+      skip("usia gestasi harus diisi minggu lengkap (bilangan bulat) dan tambahan hari 0-6");
+      return;
     }
-    if (actualDoseMg !== null && actualDoseMg <= 0) errors.push("Dosis aktual per pemberian (mg) harus lebih dari 0.");
     if (
-      actualIntervalHours !== null &&
-      (!Number.isInteger(actualIntervalHours) || actualIntervalHours < 1 || actualIntervalHours > 96)
+      Math.abs(ga - Math.round(ga)) > 1e-9 ||
+      (gaDay !== null && (gaDay < 0 || gaDay > 6 || Math.abs(gaDay - Math.round(gaDay)) > 1e-9))
     ) {
-      errors.push("Frekuensi aktual harus bilangan bulat 1–96 jam (setiap ... jam).");
+      skip("usia gestasi harus diisi minggu lengkap (bilangan bulat) dan tambahan hari 0-6");
+      return;
     }
-    if (manualInput) {
-      if (actualDoseMg !== null && actualIntervalHours !== null) {
-        const validation = validateRegimenEvaluationInput({...manualInput, actualDoseMg, actualIntervalHours}, true);
-        if (!validation.success) {
-          manualWarnings.push(...validation.issues.map((issue) => issue.message));
-          manualInput = null;
-        }
-      } else if (manualInput.manualDoseMinMg <= 0 || manualInput.manualDoseMaxMg <= 0 || manualInput.manualDoseMinMg > manualInput.manualDoseMaxMg) {
-        errors.push("Dosis hitung manual harus lebih dari 0 mg dan batas bawah tidak boleh lebih besar dari batas atas.");
+    const gaWeeksInt = Math.round(ga);
+    const gaDaysInt = gaDay !== null ? Math.round(gaDay) : 0;
+    const gaTotal = calculateTotalGestationalAgeWeeks(gaWeeksInt, gaDaysInt);
+
+    if (Math.abs(pnaRaw - Math.round(pnaRaw)) > 1e-9) {
+      skip("usia pascalahir harus bilangan bulat (hari)");
+      return;
+    }
+    const pna = Math.round(pnaRaw);
+    if (pna < 0 || pna > MAX_POSTNATAL_AGE_DAYS) {
+      skip(`usia pascalahir ${pna} hari di luar cakupan kalkulator (0-28 hari)`);
+      return;
+    }
+    if (gaTotal < 22 || gaTotal > 43) {
+      skip(`usia gestasi ${formatAgeWeeks(gaTotal)} di luar rentang 22-43 minggu`);
+      return;
+    }
+    if (bb < 0.3 || bb > 10) {
+      const gramHint =
+        bb >= 300
+          ? "; tampaknya berat diisi dalam gram, isi dalam kilogram (mis. 1720 g = 1,72 kg)"
+          : "";
+      skip(`berat badan ${formatNumber(bb)} kg di luar rentang 0,3-10 kg${gramHint}`);
+      return;
+    }
+
+    const scrParsed = parseOptionalNumber(getColumnValue(row, headerMap, "kreatinin_serum_mg_dl"));
+    const uopParsed = parseOptionalNumber(getColumnValue(row, headerMap, "produksi_urin_ml_kg_jam"));
+    const scr = scrParsed.ok ? scrParsed.value : null;
+    const uop = uopParsed.ok ? uopParsed.value : null;
+
+    if (scr !== null && (scr < 0 || scr > 10)) {
+      const umolHint = scr > 10 ? "; tampaknya diisi dalam µmol/L, bagi dengan 88,4" : "";
+      skip(`kreatinin serum ${formatNumber(scr)} mg/dL di luar rentang 0-10 mg/dL${umolHint}`);
+      return;
+    }
+    if (uop !== null && (uop < 0 || uop > 10)) {
+      skip(`produksi urin ${formatNumber(uop)} mL/kg/jam di luar rentang 0-10 mL/kg/jam`);
+      return;
+    }
+
+    const hipo = isTrueFlag(getColumnValue(row, headerMap, "hipotermia_terapeutik"));
+    const cox = isTrueFlag(getColumnValue(row, headerMap, "terapi_cox_inhibitor"));
+    const sepsisBerat = isTrueFlag(getColumnValue(row, headerMap, "sepsis_berat"));
+
+    const dmMinP = parseOptionalNumber(getColumnValue(row, headerMap, "dosis_manual_min_mg"));
+    const dmMaxP = parseOptionalNumber(getColumnValue(row, headerMap, "dosis_manual_max_mg"));
+    const fmMinP = parseOptionalNumber(getColumnValue(row, headerMap, "frekuensi_manual_min_jam"));
+    const fmMaxP = parseOptionalNumber(getColumnValue(row, headerMap, "frekuensi_manual_max_jam"));
+    const daP = parseOptionalNumber(getColumnValue(row, headerMap, "dosis_aktual_mg"));
+    const faP = parseOptionalNumber(getColumnValue(row, headerMap, "frekuensi_aktual_jam"));
+
+    const dmMin = dmMinP.ok ? dmMinP.value : null;
+    const dmMax = dmMaxP.ok ? dmMaxP.value : null;
+    const fManMin = fmMinP.ok ? fmMinP.value : null;
+    const fManMax = fmMaxP.ok ? fmMaxP.value : null;
+    const da = daP.ok ? daP.value : null;
+    const fAkt = faP.ok ? faP.value : null;
+
+    if ((da === null) !== (fAkt === null)) {
+      skip("dosis aktual dan frekuensi aktual harus diisi bersama (atau dikosongkan bersama)");
+      return;
+    }
+    if (da !== null && da <= 0) {
+      skip("dosis aktual harus lebih dari 0 mg");
+      return;
+    }
+    if (fAkt !== null && !isValidIntervalHours(fAkt)) {
+      skip("frekuensi aktual harus bilangan bulat 1-96 jam (setiap ... jam)");
+      return;
+    }
+
+    const manualVals = [dmMin, dmMax, fManMin, fManMax];
+    if (manualVals.some((v) => v !== null) && manualVals.some((v) => v === null)) {
+      skip(
+        "hitung manual harus diisi lengkap (dosis batas bawah dan atas, frekuensi paling sering dan paling jarang) atau dikosongkan semua",
+      );
+      return;
+    }
+    if (dmMin !== null && dmMax !== null) {
+      if (dmMin <= 0 || dmMax <= 0 || dmMin > dmMax) {
+        skip("dosis hitung manual harus lebih dari 0 mg dan batas bawah tidak boleh lebih besar dari batas atas");
+        return;
+      }
+      if (!isValidIntervalHours(fManMin) || !isValidIntervalHours(fManMax) || fManMin > fManMax) {
+        skip(
+          "frekuensi hitung manual harus bilangan bulat 1-96 jam, dan 'paling sering' tidak boleh lebih besar dari 'paling jarang'",
+        );
+        return;
       }
     }
 
-    if (errors.length > 0 || !validatedPatient) {
-      results.push({
-        status: "gagal",
-        sourceRow,
-        patientCode: patientCode || `Baris ${sourceRow}`,
-        errors: [...new Set(errors)],
+    const patientInput: PatientInput = {
+      patientLabel: code,
+      antibiotic,
+      gestationalAgeWeeks: gaWeeksInt,
+      gestationalAgeDays: gaDaysInt,
+      postnatalAgeDays: pna,
+      currentWeightKg: bb,
+      renalDataAvailable: scr !== null,
+      serumCreatinineMgDl: scr ?? undefined,
+      urineOutputMlKgHour: uop ?? undefined,
+      therapeuticHypothermia: hipo,
+      coxInhibitorTherapy: cox,
+      severeSepsisOrHighRiskInfection: antibiotic === "vankomisin" ? sepsisBerat : false,
+    };
+
+    const result = buildRecommendationsFromSafeInput(patientInput, {
+      allowUncheckedUopWithoutScr: true,
+    });
+    resultsByCode[code] = result;
+
+    const fAktInt = fAkt !== null ? Math.round(fAkt) : null;
+    const imMin = fManMin !== null ? Math.round(fManMin) : null;
+    const imMax = fManMax !== null ? Math.round(fManMax) : null;
+    const hasActual = da !== null && fAktInt !== null;
+    const hasManual = dmMin !== null && dmMax !== null && imMin !== null && imMax !== null;
+    const noRenalCriteriaMet = result.renalCriteriaMet.length === 0;
+
+    const rowWarnings: Array<{ label: string; text: string }> = result.recommendationWarnings.map(
+      (w) => ({
+        label: WARNING_SEVERITY_LABELS[w.severity],
+        text: normalizeSentenceText(`${w.title}. ${w.message}`),
+      }),
+    );
+
+    const extremeCheck = hasActual ? checkExtremeDose(result, da) : null;
+    if (extremeCheck === "atas" && da !== null) {
+      rowWarnings.unshift({
+        label: "PERINGATAN",
+        text: normalizeSentenceText(formatExtremeDoseAboveText(result, da)),
       });
-      return;
+    } else if (extremeCheck === "bawah" && da !== null) {
+      rowWarnings.push({
+        label: "PERHATIAN",
+        text: normalizeSentenceText(formatExtremeDoseBelowText(result, da)),
+      });
     }
 
-    try {
-      const calculator = calculateRecommendations(validatedPatient);
-      results.push({
-        status: "berhasil",
-        sourceRow,
-        patientCode,
-        calculator,
-        actualEvaluation: actualDoseMg !== null && actualIntervalHours !== null ? evaluateActualRegimen(calculator, actualDoseMg, actualIntervalHours) : null,
-        manualInput,
-        manualEvaluation: manualInput && actualDoseMg !== null && actualIntervalHours !== null ? evaluateRegimen(calculator, {...manualInput, actualDoseMg, actualIntervalHours}) : null,
-        warnings: [...new Set(manualWarnings)],
-      });
-    } catch (error) {
-      results.push({
-        status: "gagal",
-        sourceRow,
-        patientCode: patientCode || `Baris ${sourceRow}`,
-        errors: [error instanceof Error ? error.message : "Gagal menghitung baris."],
-      });
+    const cells: Record<string, string | number> = {
+      "Kode Pasien": code,
+      Antibiotik: ANTIBIOTIC_LABELS[antibiotic],
+      "Usia Gestasi saat Lahir": formatAgeWeeks(gaTotal),
+      "Usia Pascalahir (hari)": pna,
+      "Usia Pascamenstruasi (PMA)": formatAgeWeeks(result.pmaWeeks),
+      "Berat Badan (kg)": bb,
+      "Fungsi Ginjal": result.renalStatusText,
+      "Dosis Aktual (mg)": hasActual ? `${formatNumber(da)} mg` : "-",
+      "Dosis Aktual (mg/kg per pemberian)": hasActual ? `${formatNumber(round3(da / bb))} mg/kg` : "-",
+      "Frekuensi Aktual": hasActual ? formatIntervalHours(fAktInt) : "-",
+      "Dosis Harian Aktual (mg/kg/hari)": hasActual
+        ? `${formatNumber(round3(((da / bb) * 24) / fAktInt))} mg/kg/hari`
+        : "-",
+      "Dosis Hitung Manual (mg)": hasManual ? formatRange(dmMin, dmMax, "mg") : "-",
+      "Frekuensi Hitung Manual": hasManual ? formatIntervalRange(imMin, imMax) : "-",
+    };
+
+    const categories: BatchRecord["categories"] = {};
+    const deviations: BatchRecord["deviations"] = {};
+
+    for (const refCode of REFERENCE_ORDER) {
+      const reg = result.references[refCode];
+      const L = reg.name;
+      const markerSuffix = reg.marker ? ` ${reg.marker}` : "";
+
+      cells[`Dosis ${L} (mg)`] = reg.available
+        ? formatRange(reg.doseMinMg, reg.doseMaxMg, "mg") + markerSuffix
+        : "-";
+      cells[`Frekuensi ${L}`] = reg.available
+        ? formatIntervalRange(reg.intervalMinHours, reg.intervalMaxHours)
+        : "-";
+      cells[`Dosis Harian ${L} (mg/kg/hari)`] = reg.available
+        ? formatRange(reg.dailyMinMgPerKg, reg.dailyMaxMgPerKg, "mg/kg/hari")
+        : "-";
+
+      const actualEval = hasActual
+        ? evaluateActualAgainstRegimen(reg, bb, noRenalCriteriaMet, da, fAktInt)
+        : null;
+      const manualEval = hasManual
+        ? evaluateManualAgainstRegimen(reg, bb, dmMin, dmMax, imMin, imMax)
+        : null;
+
+      const assignMeasure = (
+        metricKey: string,
+        headerTitle: string,
+        measure: MeasureEvaluation | null,
+      ) => {
+        cells[`${headerTitle} terhadap ${L}`] = measure ? measure.formattedText : "-";
+        categories[`${metricKey}_${refCode}`] = measure?.category ?? "";
+        deviations[`${metricKey}_${refCode}`] = measure?.deviation ?? null;
+      };
+
+      assignMeasure("dosis", "Dosis Aktual", actualEval?.dose ?? null);
+      assignMeasure("frekuensi", "Frekuensi Aktual", actualEval?.frequency ?? null);
+      assignMeasure("harian", "Dosis Harian Aktual", actualEval?.daily ?? null);
+      assignMeasure("mdosis", "Dosis Manual", manualEval?.dose ?? null);
+      assignMeasure("mfrekuensi", "Frekuensi Manual", manualEval?.frequency ?? null);
     }
+
+    records.push({
+      sourceRow,
+      patientCode: code,
+      antibioticLabel: ANTIBIOTIC_LABELS[antibiotic],
+      totalGaWeeks: gaTotal,
+      warnings: rowWarnings,
+      noRenalCriteriaMet,
+      extremeCheck,
+      cells,
+      categories,
+      deviations,
+    });
   });
 
+  const allWarnings: BatchWarningItem[] = [];
+  for (const rec of records) {
+    for (const w of rec.warnings) {
+      allWarnings.push({
+        sourceRow: rec.sourceRow,
+        patientCode: rec.patientCode,
+        severity: w.label as BatchWarningItem["severity"],
+        message: w.text,
+      });
+    }
+  }
+  for (const w of skippedWarnings) {
+    const match = /^Baris (\d+) \((.*?)\): (.*)$/.exec(w);
+    if (match) {
+      allWarnings.push({
+        sourceRow: Number(match[1]),
+        patientCode: match[2],
+        severity: "PERINGATAN",
+        message: `Baris dilewati: ${match[3].replace(/ - dilewati\.$/, ".")}`,
+      });
+    } else {
+      allWarnings.push({
+        sourceRow: Number.MAX_SAFE_INTEGER,
+        patientCode: "",
+        severity: "PERINGATAN",
+        message: w,
+      });
+    }
+  }
+  const severityOrder: Record<string, number> = {
+    PERINGATAN: WARNING_SEVERITY_ORDER.bahaya,
+    PERHATIAN: WARNING_SEVERITY_ORDER.perhatian,
+    INFORMASI: WARNING_SEVERITY_ORDER.info,
+  };
+  allWarnings.sort((a, b) => {
+    if (a.sourceRow !== b.sourceRow) return a.sourceRow - b.sourceRow;
+    return (severityOrder[a.severity] ?? 9) - (severityOrder[b.severity] ?? 9);
+  });
+
+  const statistics = computeBatchStatistics(records);
+  const compactSummary = buildCompactSummaryRows(records);
+  const interpretations = buildBatchInterpretations(records, statistics);
+
   return {
-    rows: results,
-    ignoredRows,
-    candidateRows: results.length,
-    successCount: results.filter((row) => row.status === "berhasil").length,
-    errorCount: results.filter((row) => row.status === "gagal").length,
-    warningCount: results.filter((row) => row.status === "berhasil" && row.warnings.length > 0).length,
+    records,
+    skippedWarnings,
+    allWarnings,
+    statistics,
+    compactSummary,
+    interpretations,
+    totalDataRowsRead: records.length + skippedWarnings.length,
+    ignoredExampleRows,
+    processedCount: records.length,
+    skippedCount: skippedWarnings.length,
+    resultsByCode,
   };
 }

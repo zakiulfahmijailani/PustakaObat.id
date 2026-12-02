@@ -1,5 +1,7 @@
 export type Antibiotic = "gentamisin" | "amikasin" | "vankomisin";
 
+export type ReferenceCode = "PPK" | "PNPK" | "IDAI" | "ANMF";
+
 export type PatientInput = {
   patientLabel?: string;
   antibiotic: Antibiotic;
@@ -15,41 +17,35 @@ export type PatientInput = {
   severeSepsisOrHighRiskInfection: boolean;
 };
 
-export type IntervalRecommendation =
-  | { kind: "single"; hours: number; label: string }
-  | { kind: "discrete"; allowedHours: readonly number[]; label: string }
-  | {
-      kind: "continuous-range";
-      minHours: number;
-      maxHours: number;
-      label: string;
-    }
-  | { kind: "single-dose-only"; label: string };
+export type RegimenBasis = "pemberian" | "harian";
 
-export type DoseRecommendation = {
-  minMgPerKg: number | null;
-  maxMgPerKg: number | null;
-  minTotalMg: number | null;
-  maxTotalMg: number | null;
+export type ReferenceRegimen = {
+  code: ReferenceCode;
+  name: string;
+  available: boolean;
+  unavailableReason: string;
+  doseMinMgPerKg: number;
+  doseMaxMgPerKg: number;
+  doseMinMg: number;
+  doseMaxMg: number;
+  intervalMinHours: number;
+  intervalMaxHours: number;
+  dailyMinMgPerKg: number;
+  dailyMaxMgPerKg: number;
+  basis: RegimenBasis;
+  text: string;
+  notes: string[];
+  source: string;
+  marker: "" | "†" | "‡";
 };
+
+export type WarningSeverity = "bahaya" | "perhatian" | "info" | "sesuai";
 
 export type ClinicalWarning = {
   code: string;
-  title?: string;
-  severity: "info" | "warning" | "critical";
+  severity: WarningSeverity;
+  title: string;
   message: string;
-};
-
-export type Recommendation = {
-  id: string;
-  label: string;
-  provenanceLabel: string;
-  provenanceDetail: string;
-  dose: DoseRecommendation;
-  interval: IntervalRecommendation;
-  notes: string[];
-  warnings: ClinicalWarning[];
-  eligibleForRegimenEvaluation: boolean;
 };
 
 export type RenalStatus =
@@ -57,17 +53,25 @@ export type RenalStatus =
   | "no-renal-impairment-criteria-met"
   | "renal-impairment-criteria-met";
 
+export type AdditionalReferenceNote = {
+  name: string;
+  note: string;
+};
+
 export type CalculatorResult = {
   input: PatientInput;
+  gestationalAgeTotalWeeks: number;
   pmaWeeks: number;
+  renalDataAvailable: boolean;
+  renalCriteriaMet: string[];
   renalStatus: RenalStatus;
-  recommendations: {
-    institutionalPrimary: Recommendation;
-    institutionalAgeComparator: Recommendation;
-    anmf2024: Recommendation;
-  };
-  globalWarnings: ClinicalWarning[];
-  qualitativeReferenceNotes: string[];
+  renalStatusText: string;
+  renalRiskFactors: string[];
+  references: Record<ReferenceCode, ReferenceRegimen>;
+  patientWarnings: ClinicalWarning[];
+  recommendationWarnings: ClinicalWarning[];
+  renalNotes: string[];
+  additionalReferenceNotes: AdditionalReferenceNote[];
   calculatorRuleVersion: string;
 };
 
@@ -80,65 +84,56 @@ export type ValidationResult<T> =
   | { success: true; data: T }
   | { success: false; issues: ValidationIssue[] };
 
+export type EvaluationCategory =
+  | "Sesuai"
+  | "Di atas rentang"
+  | "Di bawah rentang"
+  | "Lebih sering"
+  | "Lebih jarang"
+  | "Tidak dapat dinilai";
+
+export type MeasureEvaluation = {
+  category: EvaluationCategory | null;
+  difference: number | null;
+  percent: number | null;
+  unit: string;
+  deviation: number | null;
+  reason: string;
+  referenceInterval?: [number, number];
+  actualInterval?: number | [number, number];
+  value?: number;
+  formattedText: string;
+};
+
 export type RegimenEvaluationInput = {
-  manualDoseMinMg: number;
-  manualDoseMaxMg: number;
+  actualDoseMg: number;
+  actualIntervalHours: number;
+  hasManual: boolean;
+  manualDoseMinMg: number | null;
+  manualDoseMaxMg: number | null;
   manualIntervalMinHours: number | null;
   manualIntervalMaxHours: number | null;
-  actualDoseMg: number;
-  actualIntervalHours: number | null;
 };
 
-export type DoseEvaluation = {
-  status: "sesuai" | "kurang" | "berlebih" | "tidak-dapat-dievaluasi";
-  message: string;
-  deviationPercent: number | null;
+export type ReferenceEvaluationTarget = {
+  code: ReferenceCode;
+  name: string;
+  dose: MeasureEvaluation;
+  frequency: MeasureEvaluation;
+  daily: MeasureEvaluation;
+  manualDose?: MeasureEvaluation;
+  manualFrequency?: MeasureEvaluation;
 };
 
-export type DirectionComparison = {
-  direction: "sama" | "lebih-kecil" | "lebih-besar" | "mencakup";
-  difference: number;
-  message: string;
-};
+export type ExtremeDoseCheck = "atas" | "bawah" | null;
 
-export type ManualRangeEvaluation = {
-  summary?: string;
-  lowerBound: DirectionComparison | null;
-  upperBound: DirectionComparison | null;
-  fixedRecommendation: boolean;
-};
-
-export type IntervalEvaluation = {
-  status:
-    | "sesuai"
-    | "lebih-pendek"
-    | "lebih-panjang"
-    | "opsi-diskrit-tidak-cocok"
-    | "tidak-dapat-dievaluasi";
-  message: string;
-};
-
-export type RecommendationEvaluation = {
-  recommendationId: string;
-  recommendationLabel: string;
-  actualDose: DoseEvaluation;
-  manualDose: ManualRangeEvaluation;
-  actualInterval: IntervalEvaluation;
-  manualInterval: ManualRangeEvaluation;
-};
-
-export type ActualRecommendationEvaluation = Pick<
-  RecommendationEvaluation,
-  "recommendationId" | "recommendationLabel" | "actualDose" | "actualInterval"
->;
-
-export type ActualRegimenEvaluationResult = {
-  actualDoseMg: number;
-  actualIntervalHours: number | null;
-  targets: ActualRecommendationEvaluation[];
-};
-
-export type RegimenEvaluationResult = {
+export type EvaluationResult = {
   input: RegimenEvaluationInput;
-  targets: RecommendationEvaluation[];
+  actualDoseMgPerKg: number;
+  actualDailyMgPerKg: number;
+  extremeCheck: ExtremeDoseCheck;
+  extremeWarningMessage: string | null;
+  summarySeverity: WarningSeverity;
+  summaryTitle: string;
+  targets: Record<ReferenceCode, ReferenceEvaluationTarget>;
 };

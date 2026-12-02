@@ -1,37 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { evaluateActualInterval } from "../interval-model";
+import { evaluateActualAgainstRegimen, evaluateManualAgainstRegimen } from "../evaluation-engine";
+import { buildRegimen } from "../reference-guidelines";
 
-const discrete = { kind: "discrete", allowedHours: [24, 48], label: "q24h atau q48h" } as const;
+describe("interval & range evaluation (v22)", () => {
+  const ppkGent = buildRegimen({
+    code: "PPK",
+    weightKg: 2,
+    doseMinMgPerKg: 5,
+    doseMaxMgPerKg: 5,
+    intervalMinHours: 24,
+    intervalMaxHours: 48,
+    text: "5 mg/kg per pemberian, tiap 24-48 jam",
+    source: "PPK",
+  });
 
-// Rule IDs: EVAL-INTERVAL-001, EVAL-INTERVAL-002.
-describe("interval evaluation", () => {
-  it("accepts exact discrete options but rejects q36 between q24/q48", () => {
-    expect(evaluateActualInterval(24, discrete, true).status).toBe("sesuai");
-    expect(evaluateActualInterval(48, discrete, true).status).toBe("sesuai");
-    expect(evaluateActualInterval(36, discrete, true)).toMatchObject({
-      status: "opsi-diskrit-tidak-cocok",
-      message: "Tidak cocok dengan opsi interval diskrit q24h atau q48h.",
+  it("treats 24h, 36h, and 48h as Sesuai inside PPK 24-48 jam range", () => {
+    expect(evaluateActualAgainstRegimen(ppkGent, 2, true, 10, 24).frequency.category).toBe("Sesuai");
+    expect(evaluateActualAgainstRegimen(ppkGent, 2, true, 10, 36).frequency.category).toBe("Sesuai");
+    expect(evaluateActualAgainstRegimen(ppkGent, 2, true, 10, 48).frequency.category).toBe("Sesuai");
+  });
+
+  it("classifies shorter intervals as Lebih sering and longer intervals as Lebih jarang", () => {
+    const shorter = evaluateActualAgainstRegimen(ppkGent, 2, true, 10, 12);
+    expect(shorter.frequency.category).toBe("Lebih sering");
+    expect(shorter.frequency.formattedText).toContain("lebih pendek dari 24 jam");
+
+    const longer = evaluateActualAgainstRegimen(ppkGent, 2, true, 10, 72);
+    expect(longer.frequency.category).toBe("Lebih jarang");
+    expect(longer.frequency.formattedText).toContain("lebih panjang dari 48 jam");
+  });
+
+  it("evaluates manual intervals with the same frequency logic (F7)", () => {
+    const pnpk = buildRegimen({
+      code: "PNPK",
+      weightKg: 1.38,
+      basis: "harian",
+      intervalMinHours: 24,
+      intervalMaxHours: 24,
+      dailyMinMgPerKg: 15,
+      dailyMaxMgPerKg: 20,
+      text: "15-20 mg/kg/hari dalam 1 dosis",
+      source: "PNPK",
     });
-  });
-
-  it("classifies intervals outside discrete endpoints", () => {
-    expect(evaluateActualInterval(12, discrete, true).status).toBe("lebih-pendek");
-    expect(evaluateActualInterval(72, discrete, true).status).toBe("lebih-panjang");
-  });
-
-  it("compares a single interval exactly", () => {
-    const single = { kind: "single", hours: 24, label: "q24h" } as const;
-    expect(evaluateActualInterval(24, single, true).status).toBe("sesuai");
-    expect(evaluateActualInterval(12, single, true).status).toBe("lebih-pendek");
-    expect(evaluateActualInterval(48, single, true).status).toBe("lebih-panjang");
-  });
-
-  it("does not evaluate unapproved continuous ranges or single-dose-only", () => {
-    expect(
-      evaluateActualInterval(12, { kind: "continuous-range", minHours: 8, maxHours: 18, label: "info" }, false).status,
-    ).toBe("tidak-dapat-dievaluasi");
-    expect(
-      evaluateActualInterval(24, { kind: "single-dose-only", label: "once" }, false).message,
-    ).toContain("Tidak ada interval rutin");
+    const manual = evaluateManualAgainstRegimen(pnpk, 1.38, 20, 21, 24, 36);
+    expect(manual.frequency.category).toBe("Lebih jarang");
   });
 });

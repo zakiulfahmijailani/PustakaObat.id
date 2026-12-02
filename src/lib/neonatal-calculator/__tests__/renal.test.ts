@@ -1,43 +1,64 @@
 import { describe, expect, it } from "vitest";
-import { determineVancomycinRenalStatus, hasAminoglycosideRenalSafetySignal } from "../renal";
+import {
+  determineRenalStatus,
+  formatRenalStatusText,
+  getMetRenalCriteria,
+  getRenalRiskFactors,
+  hasRenalImpairmentCriteria,
+} from "../renal";
 import { patient } from "./fixtures";
 
-// Rule IDs: CORE-RENAL-001, CORE-RENAL-002.
-describe("UNC-derived vancomycin renal signal", () => {
-  it("matches at SCr exactly 1.0", () => {
-    expect(determineVancomycinRenalStatus(patient({ serumCreatinineMgDl: 1 }))).toBe("renal-impairment-criteria-met");
+describe("UNC 2023 renal criteria and risk factors (v22: S3, S6, S7, S8, S9)", () => {
+  it("matches SCr >= 1.0 mg/dL (boundary)", () => {
+    expect(hasRenalImpairmentCriteria(1.0, undefined)).toBe(true);
+    expect(hasRenalImpairmentCriteria(0.99, undefined)).toBe(false);
   });
 
-  it("does not match at SCr 0.5 plus UOP exactly 1.0", () => {
-    expect(
-      determineVancomycinRenalStatus(patient({ serumCreatinineMgDl: 0.5, urineOutputMlKgHour: 1 })),
-    ).toBe("no-renal-impairment-criteria-met");
+  it("matches SCr >= 0.5 and UOP < 1.0 (both sides of boundary)", () => {
+    expect(hasRenalImpairmentCriteria(0.5, 0.999)).toBe(true);
+    expect(hasRenalImpairmentCriteria(0.5, 1.0)).toBe(false);
+    expect(hasRenalImpairmentCriteria(0.49, 0.9)).toBe(false);
   });
 
-  it("matches at SCr 0.5 plus UOP just below 1.0", () => {
-    expect(
-      determineVancomycinRenalStatus(patient({ serumCreatinineMgDl: 0.5, urineOutputMlKgHour: 0.999 })),
-    ).toBe("renal-impairment-criteria-met");
+  it("matches UOP < 0.5 alone regardless of SCr (S7)", () => {
+    expect(hasRenalImpairmentCriteria(0.4, 0.4)).toBe(true);
+    expect(hasRenalImpairmentCriteria(0.4, 0.499)).toBe(true);
+    expect(hasRenalImpairmentCriteria(0.4, 0.5)).toBe(false);
+    expect(hasRenalImpairmentCriteria(undefined, 0.4)).toBe(true);
   });
 
-  it("does not match normal values and never assumes normal when unavailable", () => {
-    expect(determineVancomycinRenalStatus(patient())).toBe("no-renal-impairment-criteria-met");
-    expect(
-      determineVancomycinRenalStatus(
-        patient({ renalDataAvailable: false, serumCreatinineMgDl: undefined, urineOutputMlKgHour: undefined }),
-      ),
-    ).toBe("data-unavailable");
+  it("collects all met criteria simultaneously", () => {
+    const met = getMetRenalCriteria(1.2, 0.3);
+    expect(met).toHaveLength(3);
   });
 
-  it("does not claim the combined criterion is met when UOP is unavailable", () => {
-    expect(
-      determineVancomycinRenalStatus(
-        patient({ serumCreatinineMgDl: 0.5, urineOutputMlKgHour: undefined }),
-      ),
-    ).toBe("no-renal-impairment-criteria-met");
+  it("never assumes normal when renal data is unavailable (S8)", () => {
+    const status = determineRenalStatus(
+      patient({ renalDataAvailable: false, serumCreatinineMgDl: undefined, urineOutputMlKgHour: undefined }),
+    );
+    expect(status).toBe("data-unavailable");
+    expect(formatRenalStatusText(undefined, undefined, [])).toBe(
+      "Tidak diisi (gangguan ginjal tidak dapat dinilai)",
+    );
   });
 
-  it("exposes only a review signal for aminoglycosides", () => {
-    expect(hasAminoglycosideRenalSafetySignal(patient({ serumCreatinineMgDl: 1 }))).toBe(true);
+  it("lists all five source-attributed renal risk factors (S9)", () => {
+    const factors = getRenalRiskFactors(
+      patient({
+        antibiotic: "vankomisin",
+        gestationalAgeWeeks: 28,
+        currentWeightKg: 1.49,
+        therapeuticHypothermia: true,
+        coxInhibitorTherapy: true,
+      }),
+      28,
+    );
+    const joined = factors.join(" ");
+    expect(factors).toHaveLength(5);
+    expect(joined).toContain("Jetton dkk., 2017");
+    expect(joined).toContain("Koralkar dkk., 2011");
+    expect(joined).toContain("hipotermia");
+    expect(joined).toContain("indometasin/ibuprofen");
+    expect(joined).toContain("vankomisin");
   });
 });

@@ -1,268 +1,231 @@
-import { intervalBounds } from "./notebook-results";
-import { anmfAmikacin, anmfGentamicin, anmfVancomycin } from "./anmf-guidelines";
+import { anmfRegimen } from "./anmf-guidelines";
 import {
+  ADDITIONAL_REFERENCE_NOTES,
   CALCULATOR_RULE_VERSION,
-  QUALITATIVE_REFERENCE_NOTES,
+  MISSING_SCR_TEXT,
+  NUMERIC_EPSILON,
+  REFERENCE_ORDER,
+  RENAL_CRITERIA_TEXT,
+  RENAL_IMPAIRMENT_NOTES,
+  WARNING_SEVERITY_ORDER,
 } from "./constants";
+import { formatIntervalRange, formatNumber, formatRange } from "./formatters";
+import { calculatePmaWeeks, calculateTotalGestationalAgeWeeks } from "./pma";
+import { idaiRegimen, pnpkRegimen, ppkRegimen } from "./reference-guidelines";
 import {
-  institutionalAmikacinDose,
-  institutionalAmikacinInterval,
-  institutionalGentamicinAgeInterval,
-  institutionalGentamicinDose,
-  institutionalGentamicinPrimaryInterval,
-  institutionalVancomycinAgeInterval,
-  institutionalVancomycinRoutineInterval,
-  institutionalVancomycinRenalDose,
-  institutionalVancomycinRoutineDose,
-  singleDoseOnlyInterval,
-} from "./institutional-guidelines";
-import { calculatePmaWeeks, pmaWarnings } from "./pma";
-import {
-  determineVancomycinRenalStatus,
-  hasAminoglycosideRenalSafetySignal,
+  determineRenalStatus,
+  formatRenalStatusText,
+  getMetRenalCriteria,
+  getRenalRiskFactors,
 } from "./renal";
 import type {
   CalculatorResult,
   ClinicalWarning,
   PatientInput,
-  Recommendation,
+  ReferenceCode,
+  ReferenceRegimen,
 } from "./types";
 import { validatePatientInput } from "./validation";
-import { withAnmfRenalNote } from "./warning-catalog-v20";
 
-const LOCAL_PROVENANCE =
-  "Panduan Praktik Klinik (PPK) Sepsis Neonatal RSUP Dr. M. Djamil Padang (2017); PNPK Tata Laksana Sepsis pada Anak, Kemenkes RI (2021).";
-const UNC_PROVENANCE =
-  "UNC Medical Center, Vancomycin Dosing & Monitoring Guide: Neonatal & Pediatric (2023); digunakan karena PPK RSUP Dr. M. Djamil Padang (2017) tidak memuat regimen vankomisin.";
-const ANMF_PROVENANCE = "Australasian Neonatal Medicines Formulary (ANMF), monograf 2024 yang dirujuk notebook.";
-
-function missingRenalWarning(input: PatientInput): ClinicalWarning {
-  const highRisk = input.gestationalAgeWeeks + (input.gestationalAgeDays ?? 0)/7 < 29 || input.currentWeightKg < 1.5 || input.therapeuticHypothermia || input.coxInhibitorTherapy || input.antibiotic === "vankomisin";
-  return {
-    code: "RENAL_DATA_UNAVAILABLE",
-    title: highRisk ? "Data fungsi ginjal tidak diisi pada pasien berisiko tinggi" : "Data fungsi ginjal tidak diisi",
-    severity: highRisk ? "critical" : "warning",
-    message: highRisk ? "Data fungsi ginjal tidak diisi pada pasien berisiko tinggi. Hasil memakai ASUMSI fungsi ginjal normal sesuai usia; periksa kreatinin serum sesegera mungkin dan sebelum dosis ke-2." : "Data fungsi ginjal tidak diisi. Hasil memakai ASUMSI fungsi ginjal normal sesuai usia; periksa kreatinin serum sebelum dosis ke-2.",
-  };
+function sortWarnings(warnings: ClinicalWarning[]): ClinicalWarning[] {
+  return [...warnings].sort(
+    (a, b) => WARNING_SEVERITY_ORDER[a.severity] - WARNING_SEVERITY_ORDER[b.severity],
+  );
 }
 
-function missingUrineOutputWarning(): ClinicalWarning {
-  return {
-    code: "RENAL_URINE_OUTPUT_UNAVAILABLE",
-    title: "Produksi urin tidak diisi",
-    severity: "warning",
-    message:
-      "Data produksi urin tidak tersedia. Kriteria kombinasi SCr/UOP tidak dapat dinilai sepenuhnya; jangan menafsirkan hasil ini sebagai fungsi ginjal normal.",
-  };
-}
+function buildPatientWarnings(params: {
+  input: PatientInput;
+  totalGaWeeks: number;
+  renalDataAvailable: boolean;
+  renalCriteriaMet: string[];
+  renalRiskFactors: string[];
+}): ClinicalWarning[] {
+  const { input, totalGaWeeks, renalDataAvailable, renalCriteriaMet, renalRiskFactors } = params;
+  const warnings: ClinicalWarning[] = [];
 
-function aminoglycosideRenalWarning(antibiotic: "gentamisin" | "amikasin"): ClinicalWarning {
-  return {
-    code: `AMINOGLYCOSIDE_RENAL_REVIEW_${antibiotic.toUpperCase()}`,
-    severity: "critical",
-    message:
-      antibiotic === "gentamisin"
-        ? "Terdapat sinyal perlunya evaluasi fungsi ginjal. Kalkulator tidak melakukan penyesuaian otomatis gentamisin. Pertimbangkan perpanjangan interval, TDM/trough, dan konsultasi apoteker klinis/DPJP."
-        : "Terdapat sinyal perlunya evaluasi fungsi ginjal. Kalkulator tidak melakukan penyesuaian ginjal otomatis untuk amikasin. Pertimbangkan evaluasi interval, TDM/trough, dan konsultasi klinis.",
-  };
-}
-
-function createGentamicinRecommendations(input: PatientInput, pmaWeeks: number) {
-  const renalCriteriaMet = hasAminoglycosideRenalSafetySignal(input);
-  const warnings = renalCriteriaMet ? [aminoglycosideRenalWarning("gentamisin")] : [];
-  const anmf = anmfGentamicin(input, pmaWeeks);
-  return {
-    institutionalPrimary: {
-      id: "GENT-INST-PRIMARY",
-      label: "Pedoman Institusi / RS — Utama",
-      provenanceLabel: "PPK RSUP Dr. M. Djamil + PNPK 2021",
-      provenanceDetail: LOCAL_PROVENANCE,
-      dose: institutionalGentamicinDose(input.currentWeightKg),
-      interval: institutionalGentamicinPrimaryInterval(),
-      notes: [
-        "Dosis 5 mg/kg per pemberian sesuai PPK RSUP Dr. M. Djamil (2017, lini I); batas atas 7,5 mg/kg mengikuti PNPK (Kemenkes RI, 2021). Interval 24-48 jam sesuai PPK.",
-        "PPK dan PNPK tidak membedakan dosis maupun interval menurut usia gestasi atau usia pascalahir. Penyesuaian menurut usia ditampilkan pada kolom Literatur Terkini (ANMF 2024).",
-      ],
-      warnings,
-      eligibleForRegimenEvaluation: true,
-    },
-    institutionalAgeComparator: {
-      id: "GENT-INST-AGE-COMPARATOR",
-      label: "Pembanding usia GA/PNA — bukan stratifikasi resmi PPK/PNPK",
-      provenanceLabel: "Pembanding usia dari logika notebook",
-      provenanceDetail: "Nomogram pembanding usia pada notebook; bukan tabel resmi dalam PPK/PNPK yang dirujuk.",
-      dose: institutionalGentamicinDose(input.currentWeightKg),
-      interval: institutionalGentamicinAgeInterval(input),
-      notes: ["Gunakan sebagai pembanding terpisah; jangan menyebutnya stratifikasi resmi PPK/PNPK."],
-      warnings,
-      eligibleForRegimenEvaluation: true,
-    },
-    anmf2024: {
-      id: "GENT-ANMF-2024",
-      label: "ANMF 2024",
-      provenanceLabel: "ANMF Gentamicin v4.0 (24 April 2024)",
-      provenanceDetail: ANMF_PROVENANCE,
-      dose: anmf.dose,
-      interval: anmf.interval,
-      notes: withAnmfRenalNote(anmf.notes, "gentamisin", renalCriteriaMet),
-      warnings,
-      eligibleForRegimenEvaluation: true,
-    },
-  } satisfies CalculatorResult["recommendations"];
-}
-
-function createAmikacinRecommendations(input: PatientInput, pmaWeeks: number) {
-  const renalCriteriaMet = hasAminoglycosideRenalSafetySignal(input);
-  const warnings = renalCriteriaMet ? [aminoglycosideRenalWarning("amikasin")] : [];
-  const anmf = anmfAmikacin(input, pmaWeeks);
-  const dose = institutionalAmikacinDose(input.currentWeightKg);
-  const interval = institutionalAmikacinInterval();
-  return {
-    institutionalPrimary: {
-      id: "AMIK-INST-PRIMARY",
-      label: "Pedoman Institusi / RS — Utama",
-      provenanceLabel: "PPK RSUP Dr. M. Djamil + PNPK 2021",
-      provenanceDetail: LOCAL_PROVENANCE,
-      dose,
-      interval,
-      notes: [
-        "Dosis tetap 15 mg/kg per pemberian, tiap 24 jam, sesuai PPK RSUP Dr. M. Djamil (2017, lini III). PNPK (2021) menyebut 15-20 mg/kg/hari; kalkulator memakai 15 mg/kg sesuai PPK.",
-        "PPK dan PNPK tidak membedakan dosis maupun interval menurut usia gestasi atau usia pascalahir. Penyesuaian menurut usia ditampilkan pada kolom Literatur Terkini (ANMF 2024).",
-      ],
-      warnings,
-      eligibleForRegimenEvaluation: true,
-    },
-    institutionalAgeComparator: {
-      id: "AMIK-INST-AGE-COMPARATOR",
-      label: "Pembanding usia GA/PNA — bukan stratifikasi resmi PPK/PNPK",
-      provenanceLabel: "Tidak berbeda dari pedoman utama",
-      provenanceDetail: LOCAL_PROVENANCE,
-      dose,
-      interval,
-      notes: ["Tidak berbeda karena sumber institusi yang dirujuk tidak menyediakan penyesuaian spesifik usia."],
-      warnings,
-      eligibleForRegimenEvaluation: true,
-    },
-    anmf2024: {
-      id: "AMIK-ANMF-2024",
-      label: "ANMF 2024",
-      provenanceLabel: "ANMF Amikacin v3.0 (2 Mei 2024)",
-      provenanceDetail: ANMF_PROVENANCE,
-      dose: anmf.dose,
-      interval: anmf.interval,
-      notes: withAnmfRenalNote(anmf.notes, "amikasin", renalCriteriaMet),
-      warnings,
-      eligibleForRegimenEvaluation: true,
-    },
-  } satisfies CalculatorResult["recommendations"];
-}
-
-function renalVancomycinRecommendation(
-  id: string,
-  label: string,
-  input: PatientInput,
-  notes: string[] = [],
-): Recommendation {
-  return {
-    id,
-    label,
-    provenanceLabel: "UNC Medical Center 2023",
-    provenanceDetail: UNC_PROVENANCE,
-    dose: institutionalVancomycinRenalDose(input.currentWeightKg),
-    interval: singleDoseOnlyInterval(),
-    notes: [
-      "Pasien memenuhi kriteria gangguan ginjal UNC (SCr ≥1 mg/dL, atau SCr ≥0,5 mg/dL dengan produksi urin <1 mL/kg/jam).",
-      "UNC (2023): berikan dosis TUNGGAL 10 mg/kg, periksa kadar vankomisin 12-24 jam setelah infus (boleh lebih awal, mis. 8 jam, bila indikasi klinis mendesak).",
-      "UNC (2023): tahan dosis berikutnya sampai hasil kadar tersedia; dosis dan interval lanjutan ditentukan dari kadar tersebut.",
-      ...notes,
-    ],
-    warnings: [
-      {
-        code: "VANCOMYCIN_RENAL_SINGLE_DOSE",
-        severity: "critical",
-        message:
-          "Pasien memenuhi kriteria gangguan ginjal. Berikan dosis tunggal 10 mg/kg, periksa kadar 12–24 jam pascainfus (dapat lebih awal bila indikasi klinis mendesak), dan tahan dosis berikutnya hingga hasil kadar tersedia. Penyesuaian lanjutan harus berdasarkan kadar dan evaluasi klinis.",
-      },
-    ],
-    eligibleForRegimenEvaluation: false,
-  };
-}
-
-function createVancomycinRecommendations(
-  input: PatientInput,
-  pmaWeeks: number,
-  renalStatus: CalculatorResult["renalStatus"],
-) {
-  const anmf = anmfVancomycin(input, pmaWeeks);
-  const anmfNotes = withAnmfRenalNote(anmf.notes, "vankomisin", renalStatus === "renal-impairment-criteria-met");
-  const anmfWarnings: ClinicalWarning[] =
-    renalStatus === "renal-impairment-criteria-met"
-      ? [{ code: "ANMF_REQUIRES_RENAL_REVIEW", severity: "critical", message: "Kriteria ginjal terpenuhi; regimen ANMF rutin tidak boleh diterapkan tanpa evaluasi kadar dan klinis." }]
-      : [];
-  if (renalStatus === "renal-impairment-criteria-met") {
-    return {
-      institutionalPrimary: renalVancomycinRecommendation(
-        "VANC-INST-RENAL",
-        "Pedoman Institusi / RS — Utama",
-        input,
-      ),
-      institutionalAgeComparator: renalVancomycinRecommendation(
-        "VANC-INST-AGE-RENAL",
-        "Pembanding usia GA/PNA — pembanding internal UNC",
-        input,
-        ["Pembanding interval usia ditangguhkan karena kriteria gangguan ginjal terpenuhi."],
-      ),
-      anmf2024: {
-        id: "VANC-ANMF-2024",
-        label: "ANMF 2024",
-        provenanceLabel: "ANMF Vancomycin Intermittent v3.0 (errata 21 November 2024)",
-        provenanceDetail: ANMF_PROVENANCE,
-        dose: anmf.dose,
-        interval: anmf.interval,
-        notes: anmfNotes,
-        warnings: anmfWarnings,
-        eligibleForRegimenEvaluation: true,
-      },
-    } satisfies CalculatorResult["recommendations"];
+  if (renalCriteriaMet.length > 0) {
+    warnings.push({
+      code: "RENAL_IMPAIRMENT_CRITERIA_MET",
+      severity: "bahaya",
+      title: "Kemungkinan gangguan fungsi ginjal",
+      message:
+        `Kriteria gangguan ginjal UNC (2023) terpenuhi: ${renalCriteriaMet.join("; ")}. ${RENAL_CRITERIA_TEXT} ` +
+        "Semua rujukan meminta penyesuaian pada gangguan ginjal yang ditentukan dari kadar obat atau klirens kreatinin, sehingga " +
+        "regimen di tabel adalah regimen standar dan kesesuaian pemberian tidak dapat dinilai. Catatan setiap rujukan ada di bawah tabel.",
+    });
   }
+
+  if (!renalDataAvailable) {
+    if (renalRiskFactors.length > 0) {
+      warnings.push({
+        code: "RENAL_DATA_UNAVAILABLE_RISK",
+        severity: "bahaya",
+        title: "Data fungsi ginjal tidak diisi pada pasien dengan faktor risiko gangguan ginjal",
+        message: `${MISSING_SCR_TEXT}\nFaktor risiko pada pasien ini: ${renalRiskFactors.join("; ")}.`,
+      });
+    } else {
+      warnings.push({
+        code: "RENAL_DATA_UNAVAILABLE",
+        severity: "perhatian",
+        title: "Data fungsi ginjal tidak diisi",
+        message: MISSING_SCR_TEXT,
+      });
+    }
+  }
+
+  const scr = input.renalDataAvailable ? input.serumCreatinineMgDl : undefined;
+  const uop = input.renalDataAvailable ? input.urineOutputMlKgHour : undefined;
+
+  if (scr !== undefined && uop === undefined && scr >= 0.5 && scr < 1.0) {
+    warnings.push({
+      code: "RENAL_URINE_OUTPUT_MISSING",
+      severity: "perhatian",
+      title: "Produksi urin tidak diisi",
+      message:
+        `Kreatinin serum ${formatNumber(scr)} mg/dL berada pada rentang 0,5 sampai <1 mg/dL. Menurut UNC (2023), nilai ini menandakan ` +
+        "gangguan ginjal bila produksi urin <1 mL/kg/jam. Karena produksi urin tidak diisi, kriteria tersebut tidak dapat dinilai.",
+    });
+  }
+
+  if (renalCriteriaMet.length > 0 && scr !== undefined && scr >= 0.5 && input.postnatalAgeDays <= 3) {
+    warnings.push({
+      code: "MATERNAL_SCR_72H",
+      severity: "perhatian",
+      title: "Kreatinin serum pada 72 jam pertama kehidupan",
+      message:
+        "Pada 72 jam pertama kehidupan, kreatinin serum bayi masih mencerminkan kadar kreatinin ibu (Evans dkk., 2023), sehingga nilai tinggi " +
+        "belum tentu menandakan gangguan ginjal bayi. Nilai tren kreatinin serum dan produksi urin bersama DPJP.",
+    });
+  }
+
+  if (input.therapeuticHypothermia && totalGaWeeks < 35) {
+    warnings.push({
+      code: "HYPOTHERMIA_GA_UNDER_35",
+      severity: "perhatian",
+      title: "Periksa isian hipotermia terapeutik",
+      message:
+        "Uji klinis yang menjadi dasar hipotermia terapeutik melibatkan bayi dengan usia gestasi ≥35-36 minggu " +
+        "(AAP Committee on Fetus and Newborn; Papile dkk., 2014). Pasien ini lahir pada usia gestasi <35 minggu; pastikan isian ini benar.",
+    });
+  }
+
+  return sortWarnings(warnings);
+}
+
+function buildRecommendationWarnings(
+  patientWarnings: ClinicalWarning[],
+  references: Record<ReferenceCode, ReferenceRegimen>,
+): ClinicalWarning[] {
+  const warnings = [...patientWarnings];
+  const regs = REFERENCE_ORDER.map((k) => references[k]).filter((r) => r.available);
+  if (regs.length > 0) {
+    const loInterval = Math.max(...regs.map((r) => r.intervalMinHours));
+    const hiInterval = Math.min(...regs.map((r) => r.intervalMaxHours));
+    const loDose = Math.max(...regs.map((r) => r.doseMinMgPerKg));
+    const hiDose = Math.min(...regs.map((r) => r.doseMaxMgPerKg));
+    const diffs: string[] = [];
+
+    if (loDose > hiDose + NUMERIC_EPSILON) {
+      diffs.push(
+        `dosis per pemberian (${regs
+          .map((r) => `${r.name} ${formatRange(r.doseMinMgPerKg, r.doseMaxMgPerKg, "mg/kg")}`)
+          .join("; ")})`,
+      );
+    }
+    if (loInterval > hiInterval) {
+      diffs.push(
+        `interval (${regs
+          .map((r) => `${r.name} ${formatIntervalRange(r.intervalMinHours, r.intervalMaxHours)}`)
+          .join("; ")})`,
+      );
+    }
+    if (diffs.length > 0) {
+      warnings.push({
+        code: "REFERENCE_REGIMEN_DISAGREEMENT",
+        severity: "info",
+        title: "Rujukan memberi regimen yang berbeda untuk pasien ini",
+        message: `Tidak ada satu regimen yang sesuai dengan keempat rujukan sekaligus untuk ${diffs.join(" dan ")}.`,
+      });
+    }
+  }
+  return sortWarnings(warnings);
+}
+
+/**
+ * Computes independent regimen recommendations across PPK, PNPK, IDAI 2013, and ANMF 2024.
+ * Mirrors v22 reference `bangun_rekomendasi`.
+ */
+export function buildRecommendationsFromSafeInput(
+  safeInput: PatientInput,
+  options?: { allowUncheckedUopWithoutScr?: boolean },
+): CalculatorResult {
+  const totalGaWeeks = calculateTotalGestationalAgeWeeks(
+    safeInput.gestationalAgeWeeks,
+    safeInput.gestationalAgeDays ?? 0,
+  );
+  const pmaWeeks = calculatePmaWeeks(
+    safeInput.gestationalAgeWeeks,
+    safeInput.postnatalAgeDays,
+    safeInput.gestationalAgeDays ?? 0,
+  );
+
+  const references: Record<ReferenceCode, ReferenceRegimen> = {
+    PPK: ppkRegimen(safeInput.antibiotic, safeInput.currentWeightKg),
+    PNPK: pnpkRegimen(safeInput.antibiotic, safeInput.currentWeightKg),
+    IDAI: idaiRegimen(
+      safeInput.antibiotic,
+      pmaWeeks,
+      safeInput.postnatalAgeDays,
+      safeInput.currentWeightKg,
+    ),
+    ANMF: anmfRegimen(safeInput, pmaWeeks),
+  };
+
+  const scr =
+    safeInput.renalDataAvailable || options?.allowUncheckedUopWithoutScr
+      ? safeInput.serumCreatinineMgDl
+      : undefined;
+  const uop =
+    safeInput.renalDataAvailable || options?.allowUncheckedUopWithoutScr
+      ? safeInput.urineOutputMlKgHour
+      : undefined;
+
+  const renalCriteriaMet = getMetRenalCriteria(scr, uop);
+  const renalDataAvailable = scr !== undefined;
+  const renalStatus = determineRenalStatus({
+    ...safeInput,
+    renalDataAvailable,
+    serumCreatinineMgDl: scr,
+    urineOutputMlKgHour: uop,
+  });
+  const renalStatusText = formatRenalStatusText(scr, uop, renalCriteriaMet);
+  const renalRiskFactors = getRenalRiskFactors(safeInput, totalGaWeeks);
+
+  const patientWarnings = buildPatientWarnings({
+    input: safeInput,
+    totalGaWeeks,
+    renalDataAvailable,
+    renalCriteriaMet,
+    renalRiskFactors,
+  });
+  const recommendationWarnings = buildRecommendationWarnings(patientWarnings, references);
+
   return {
-    institutionalPrimary: {
-      id: "VANC-INST-PRIMARY",
-      label: "Pedoman Institusi / RS — Utama",
-      provenanceLabel: "UNC Medical Center 2023",
-      provenanceDetail: UNC_PROVENANCE,
-      dose: institutionalVancomycinRoutineDose(input.currentWeightKg),
-      interval: institutionalVancomycinRoutineInterval(input.postnatalAgeDays),
-      notes: [
-        "Dosis 10-15 mg/kg per pemberian; tiap 12 jam pada usia pascalahir 0-14 hari dan tiap 8 jam pada 15-28 hari. Kriteria ini ditetapkan tim peneliti berdasarkan UNC (2023), karena PPK RSUP Dr. M. Djamil tidak memuat vankomisin.",
-        "UNC (2023): target kadar trough 10-20 mg/L (8-12 mg/L pada neutropenia dengan demam).",
-      ],
-      warnings: [],
-      eligibleForRegimenEvaluation: true,
-    },
-    institutionalAgeComparator: {
-      id: "VANC-INST-AGE-COMPARATOR",
-      label: "Pembanding usia GA/PNA — pembanding internal UNC",
-      provenanceLabel: "UNC Medical Center 2023 — nomogram PMA/PNA",
-      provenanceDetail: UNC_PROVENANCE,
-      dose: institutionalVancomycinRoutineDose(input.currentWeightKg),
-      interval: institutionalVancomycinAgeInterval(pmaWeeks, input.postnatalAgeDays),
-      notes: ["UNC (2023): target kadar trough 10-20 mg/L (8-12 mg/L pada neutropenia dengan demam)."],
-      warnings: [],
-      eligibleForRegimenEvaluation: true,
-    },
-    anmf2024: {
-      id: "VANC-ANMF-2024",
-      label: "ANMF 2024",
-      provenanceLabel: "ANMF Vancomycin Intermittent v3.0 (errata 21 November 2024)",
-      provenanceDetail: ANMF_PROVENANCE,
-      dose: anmf.dose,
-      interval: anmf.interval,
-      notes: anmfNotes,
-      warnings: anmfWarnings,
-      eligibleForRegimenEvaluation: true,
-    },
-  } satisfies CalculatorResult["recommendations"];
+    input: safeInput,
+    gestationalAgeTotalWeeks: totalGaWeeks,
+    pmaWeeks,
+    renalDataAvailable,
+    renalCriteriaMet,
+    renalStatus,
+    renalStatusText,
+    renalRiskFactors,
+    references,
+    patientWarnings,
+    recommendationWarnings,
+    renalNotes: renalCriteriaMet.length > 0 ? [...RENAL_IMPAIRMENT_NOTES[safeInput.antibiotic]] : [],
+    additionalReferenceNotes: [...ADDITIONAL_REFERENCE_NOTES[safeInput.antibiotic]],
+    calculatorRuleVersion: CALCULATOR_RULE_VERSION,
+  };
 }
 
 export function calculateRecommendations(input: PatientInput): CalculatorResult {
@@ -270,46 +233,5 @@ export function calculateRecommendations(input: PatientInput): CalculatorResult 
   if (!validated.success) {
     throw new Error(validated.issues.map((issue) => issue.message).join(" "));
   }
-  const safeInput = validated.data;
-  const pmaWeeks = calculatePmaWeeks(
-    safeInput.gestationalAgeWeeks,
-    safeInput.postnatalAgeDays,
-    safeInput.gestationalAgeDays ?? 0,
-  );
-  const renalStatus = determineVancomycinRenalStatus(safeInput);
-  const globalWarnings = pmaWarnings(pmaWeeks);
-  if (renalStatus === "data-unavailable") globalWarnings.push(missingRenalWarning(safeInput));
-  if (
-    safeInput.renalDataAvailable &&
-    (safeInput.serumCreatinineMgDl ?? 0) >= 0.5 &&
-    (safeInput.serumCreatinineMgDl ?? 0) < 1 &&
-    safeInput.urineOutputMlKgHour === undefined &&
-    renalStatus === "no-renal-impairment-criteria-met"
-  ) {
-    globalWarnings.push(missingUrineOutputWarning());
-  }
-  const recommendations =
-    safeInput.antibiotic === "gentamisin"
-      ? createGentamicinRecommendations(safeInput, pmaWeeks)
-      : safeInput.antibiotic === "amikasin"
-        ? createAmikacinRecommendations(safeInput, pmaWeeks)
-        : createVancomycinRecommendations(safeInput, pmaWeeks, renalStatus);
-  if (renalStatus === "renal-impairment-criteria-met") {
-    globalWarnings.push({ code: "RENAL_REVIEW", title: "Kemungkinan gangguan fungsi ginjal", severity: "critical", message: "Kriteria gangguan fungsi ginjal terpenuhi. Verifikasi kondisi pasien dan pemantauan kadar obat bersama DPJP." });
-    if (safeInput.postnatalAgeDays <= 3) globalWarnings.push({code:"MATERNAL_CREATININE",title:"Kreatinin serum pada 72 jam pertama kehidupan",severity:"warning",message:"Kreatinin serum bayi pada tiga hari pertama masih dapat mencerminkan kreatinin ibu. Nilai tren kreatinin dan produksi urin bersama DPJP."});
-  }
-  if (safeInput.therapeuticHypothermia && safeInput.gestationalAgeWeeks + (safeInput.gestationalAgeDays ?? 0)/7 < 35) globalWarnings.push({code:"HYPOTHERMIA_GESTATION",title:"Periksa isian hipotermia terapeutik",severity:"warning",message:"Hipotermia terapeutik umumnya diberikan pada usia gestasi 35–36 minggu atau lebih. Pastikan isian ini benar."});
-  const [rsMin,rsMax]=intervalBounds(recommendations.institutionalPrimary.interval);
-  const [litMin]=intervalBounds(recommendations.anmf2024.interval);
-  if (rsMin !== null && rsMax !== null && litMin !== null && (litMin > rsMax || litMin < rsMin)) globalWarnings.push({code:"INTERVAL_REFERENCE_DIFFERENCE",title:litMin > rsMax ? "Interval Pedoman RS lebih pendek dari literatur" : "Interval Pedoman RS lebih panjang dari literatur",severity:"warning",message:"Interval kedua rujukan berbeda untuk profil pasien ini. Verifikasi risiko akumulasi atau kadar di bawah target bersama DPJP/Tim Farmasi Klinis."});
-  globalWarnings.sort((a,b)=>({critical:0,warning:1,info:2}[a.severity]-{critical:0,warning:1,info:2}[b.severity]));
-  return {
-    input: safeInput,
-    pmaWeeks,
-    renalStatus,
-    recommendations,
-    globalWarnings,
-    qualitativeReferenceNotes: [...QUALITATIVE_REFERENCE_NOTES[safeInput.antibiotic]],
-    calculatorRuleVersion: CALCULATOR_RULE_VERSION,
-  };
+  return buildRecommendationsFromSafeInput(validated.data);
 }

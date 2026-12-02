@@ -2,61 +2,85 @@ import { describe, expect, it } from "vitest";
 import { calculateRecommendations } from "../recommendation-engine";
 import { patient } from "./fixtures";
 
-// Rule IDs: GENT-INST-001, GENT-INST-002, GENT-AGE-001, GENT-ANMF-001,
-// GENT-ANMF-002, GENT-TDM-001, GENT-RENAL-001.
 function gent(overrides = {}) {
   return calculateRecommendations(patient({ antibiotic: "gentamisin", ...overrides }));
 }
 
-describe("gentamicin rules", () => {
-  it("returns institutional 5–7.5 mg/kg and 24–48h continuous interval", () => {
-    const rec = gent().recommendations.institutionalPrimary;
-    expect(rec.dose).toMatchObject({ minMgPerKg: 5, maxMgPerKg: 7.5, minTotalMg: 7.5, maxTotalMg: 11.25 });
-    expect(rec.interval).toEqual({ kind: "continuous-range", minHours: 24, maxHours: 48, label: "tiap 24–48 jam" });
+describe("gentamicin rules across 4 independent references (v22)", () => {
+  it("computes PPK (5 mg/kg tiap 24-48 jam; daily 2.5-5) and PNPK (5-7.5 mg/kg/hari in 1 dose)", () => {
+    const res = gent({ gestationalAgeWeeks: 33, postnatalAgeDays: 8, currentWeightKg: 1.72 });
+    expect(res.references.PPK).toMatchObject({
+      doseMinMgPerKg: 5,
+      doseMaxMgPerKg: 5,
+      doseMinMg: 8.6,
+      doseMaxMg: 8.6,
+      intervalMinHours: 24,
+      intervalMaxHours: 48,
+      dailyMinMgPerKg: 2.5,
+      dailyMaxMgPerKg: 5,
+      basis: "pemberian",
+    });
+    expect(res.references.PNPK).toMatchObject({
+      doseMinMgPerKg: 5,
+      doseMaxMgPerKg: 7.5,
+      intervalMinHours: 24,
+      intervalMaxHours: 24,
+      dailyMinMgPerKg: 5,
+      dailyMaxMgPerKg: 7.5,
+      basis: "harian",
+    });
   });
 
   it.each([
-    [{ gestationalAgeWeeks: 28, postnatalAgeDays: 7 }, 48],
-    [{ gestationalAgeWeeks: 28, postnatalAgeDays: 8 }, 36],
-    [{ gestationalAgeWeeks: 28, postnatalAgeDays: 28 }, 36],
-    [{ gestationalAgeWeeks: 29, postnatalAgeDays: 7 }, 48],
-    [{ gestationalAgeWeeks: 29, postnatalAgeDays: 8 }, 36],
-    [{ gestationalAgeWeeks: 33, postnatalAgeDays: 7 }, 36],
-    [{ gestationalAgeWeeks: 33, postnatalAgeDays: 8 }, 24],
-    [{ gestationalAgeWeeks: 34, postnatalAgeDays: 7 }, 36],
-    [{ gestationalAgeWeeks: 34, postnatalAgeDays: 8 }, 24],
-  ])("matches notebook GA/PNA comparator boundary %#", (override, hours) => {
-    expect(gent(override).recommendations.institutionalAgeComparator.interval).toMatchObject({ kind: "single", hours });
+    [{ currentWeightKg: 1.0, postnatalAgeDays: 7 }, 48],
+    [{ currentWeightKg: 1.0, postnatalAgeDays: 8 }, 36],
+    [{ currentWeightKg: 1.19, postnatalAgeDays: 28 }, 36],
+    [{ currentWeightKg: 1.2, postnatalAgeDays: 7 }, 36],
+    [{ currentWeightKg: 1.2, postnatalAgeDays: 8 }, 24],
+    [{ currentWeightKg: 3.0, postnatalAgeDays: 0 }, 36],
+  ])("matches IDAI 2013 weight & day-7 boundary %#", (override, hours) => {
+    const idai = gent(override).references.IDAI;
+    expect(idai.intervalMinHours).toBe(hours);
+    expect(idai.intervalMaxHours).toBe(hours);
+    expect(idai.doseMinMgPerKg).toBe(5);
   });
 
   it.each([
     [{ gestationalAgeWeeks: 29, postnatalAgeDays: 6 }, 48],
     [{ gestationalAgeWeeks: 30, postnatalAgeDays: 0 }, 36],
+    [{ gestationalAgeWeeks: 34, postnatalAgeDays: 6 }, 36],
     [{ gestationalAgeWeeks: 35, postnatalAgeDays: 0 }, 24],
-  ])("uses ANMF PMA boundary %#", (override, hours) => {
-    expect(gent(override).recommendations.anmf2024.interval).toMatchObject({ kind: "single", hours });
+  ])("matches ANMF 2024 PMA boundary %#", (override, hours) => {
+    expect(gent(override).references.ANMF.intervalMinHours).toBe(hours);
   });
 
-  it("applies hypothermia first and does not also add COX extension", () => {
+  it("forces ANMF hypothermia interval to 36h regardless of PMA (S10)", () => {
     expect(
-      gent({ therapeuticHypothermia: true, coxInhibitorTherapy: true, gestationalAgeWeeks: 28 }).recommendations.anmf2024.interval,
-    ).toMatchObject({ kind: "single", hours: 48 });
+      gent({ gestationalAgeWeeks: 27, postnatalAgeDays: 2, currentWeightKg: 0.9, therapeuticHypothermia: true })
+        .references.ANMF.intervalMinHours,
+    ).toBe(36);
+    expect(
+      gent({ gestationalAgeWeeks: 39, postnatalAgeDays: 2, currentWeightKg: 3.2, therapeuticHypothermia: true })
+        .references.ANMF.intervalMinHours,
+    ).toBe(36);
   });
 
-  it("extends the initial ANMF interval by 12 hours for COX inhibitor", () => {
-    expect(gent({ coxInhibitorTherapy: true }).recommendations.anmf2024.interval).toMatchObject({ kind: "single", hours: 48 });
+  it("keeps 36h on hypothermia + COX inhibitor and includes combination note (S11)", () => {
+    const anmf = gent({
+      gestationalAgeWeeks: 39,
+      postnatalAgeDays: 2,
+      currentWeightKg: 3.2,
+      therapeuticHypothermia: true,
+      coxInhibitorTherapy: true,
+    }).references.ANMF;
+    expect(anmf.intervalMinHours).toBe(36);
+    expect(anmf.notes.join(" ")).toContain("tidak memuat aturan untuk kombinasi");
   });
 
-  it("includes the notebook-derived ANMF TDM targets and timing", () => {
-    const notes = gent().recommendations.anmf2024.notes.join(" ");
-    expect(notes).toContain("22 jam setelah dosis ke-2");
-    expect(notes).toContain("trough <2 mg/L");
-    expect(notes).toContain("peak 5–12 mg/L");
-  });
-
-  it("warns but does not automatically adjust for renal review signal", () => {
-    const result = gent({ serumCreatinineMgDl: 1 });
-    expect(result.recommendations.institutionalPrimary.interval).toMatchObject({ kind: "continuous-range", minHours: 24, maxHours: 48 });
-    expect(result.recommendations.institutionalPrimary.warnings[0]?.code).toContain("AMINOGLYCOSIDE");
+  it("adds 12h for COX inhibitor without hypothermia", () => {
+    expect(
+      gent({ gestationalAgeWeeks: 34, postnatalAgeDays: 0, currentWeightKg: 2.0, coxInhibitorTherapy: true })
+        .references.ANMF.intervalMinHours,
+    ).toBe(48);
   });
 });

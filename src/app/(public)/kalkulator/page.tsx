@@ -4,7 +4,7 @@ import { NeonatalCalculator } from "@/components/neonatal-calculator/NeonatalCal
 export const metadata: Metadata = {
   title: "Kalkulator Antibiotik Neonatus — PustakaObat.id",
   description:
-    "Clinical decision support lokal dan deterministik untuk rekomendasi serta evaluasi regimen gentamisin, amikasin, dan vankomisin pada neonatus.",
+    "Alat bantu keputusan klinis lokal dan deterministik untuk rekomendasi serta evaluasi regimen gentamisin, amikasin, dan vankomisin pada neonatus.",
 };
 
 export default async function CalculatorPage({ searchParams }: { searchParams: Promise<{ mode?: string }> }) {

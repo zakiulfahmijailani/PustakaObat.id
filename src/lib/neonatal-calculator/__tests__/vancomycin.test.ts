@@ -2,83 +2,73 @@ import { describe, expect, it } from "vitest";
 import { calculateRecommendations } from "../recommendation-engine";
 import { patient } from "./fixtures";
 
-// Rule IDs: VANC-INST-001, VANC-RENAL-001, VANC-INST-002, VANC-AGE-001,
-// VANC-ANMF-001, VANC-ANMF-002, VANC-ANMF-003.
 function vanc(overrides = {}) {
   return calculateRecommendations(patient({ antibiotic: "vankomisin", ...overrides }));
 }
 
-describe("vancomycin rules", () => {
-  it("labels UNC provenance because the referenced local PPK has no regimen", () => {
-    const recommendations = vanc().recommendations;
-    const rec = recommendations.institutionalPrimary;
-    expect(rec.provenanceLabel).toBe("UNC Medical Center 2023");
-    expect(rec.provenanceDetail).toContain("PPK RSUP Dr. M. Djamil Padang (2017) tidak memuat regimen vankomisin");
-    expect(recommendations.institutionalAgeComparator.label).toBe(
-      "Pembanding usia GA/PNA — pembanding internal UNC",
-    );
-  });
-
-  it("uses 10 mg/kg once and blocks routine interval evaluation when renal criteria match", () => {
-    const result = vanc({ serumCreatinineMgDl: 1 });
-    const rec = result.recommendations.institutionalPrimary;
-    expect(rec.dose).toMatchObject({ minMgPerKg: 10, maxMgPerKg: 10, minTotalMg: 15 });
-    expect(rec.interval.kind).toBe("single-dose-only");
-    expect(rec.eligibleForRegimenEvaluation).toBe(false);
-    expect(rec.warnings[0]?.severity).toBe("critical");
-  });
-
-  it("uses UNC routine PNA interval for evaluation", () => {
-    const rec = vanc().recommendations.institutionalPrimary;
-    expect(rec.interval).toMatchObject({ kind: "single", hours: 12 });
-    expect(rec.eligibleForRegimenEvaluation).toBe(true);
-  });
-
-  it.each([
-    [{ gestationalAgeWeeks: 27, postnatalAgeDays: 14 }, 18],
-    [{ gestationalAgeWeeks: 27, gestationalAgeDays: 3, postnatalAgeDays: 7 }, 18],
-    [{ gestationalAgeWeeks: 29, postnatalAgeDays: 14 }, 12],
-    [{ gestationalAgeWeeks: 29, postnatalAgeDays: 15 }, 8],
-    [{ gestationalAgeWeeks: 34, postnatalAgeDays: 14 }, 12],
-    [{ gestationalAgeWeeks: 36, postnatalAgeDays: 7 }, 12],
-    [{ gestationalAgeWeeks: 36, postnatalAgeDays: 8 }, 8],
-    [{ gestationalAgeWeeks: 43, postnatalAgeDays: 7 }, 12],
-  ])("matches notebook UNC PMA/PNA comparator boundary %#", (override, hours) => {
-    expect(vanc(override).recommendations.institutionalAgeComparator.interval).toMatchObject({ kind: "single", hours });
+describe("vancomycin rules across 4 independent references (v22: S2, S3, S6)", () => {
+  it("uses PPK Syok Sepsis 2023 (†) for PPK and general child dose (‡) for PNPK", () => {
+    const res = vanc({ gestationalAgeWeeks: 38, postnatalAgeDays: 5, currentWeightKg: 3.0 });
+    expect(res.references.PPK).toMatchObject({
+      doseMinMgPerKg: 10,
+      doseMaxMgPerKg: 20,
+      intervalMinHours: 6,
+      intervalMaxHours: 8,
+      dailyMinMgPerKg: 40,
+      dailyMaxMgPerKg: 60,
+      basis: "harian",
+      marker: "†",
+    });
+    expect(res.references.PPK.source).toContain("Syok Sepsis");
+    expect(res.references.PNPK).toMatchObject({
+      doseMinMgPerKg: 10,
+      doseMaxMgPerKg: 20,
+      intervalMinHours: 6,
+      intervalMaxHours: 8,
+      dailyMinMgPerKg: 40,
+      dailyMaxMgPerKg: 60,
+      basis: "harian",
+      marker: "‡",
+    });
   });
 
   it.each([
-    [{ gestationalAgeWeeks: 29, postnatalAgeDays: 2 }, 18],
-    [{ gestationalAgeWeeks: 29, postnatalAgeDays: 3 }, 12],
-    [{ gestationalAgeWeeks: 30, postnatalAgeDays: 0 }, 12],
-    [{ gestationalAgeWeeks: 34, postnatalAgeDays: 14 }, 12],
-    [{ gestationalAgeWeeks: 34, postnatalAgeDays: 15 }, 8],
-    [{ gestationalAgeWeeks: 37, postnatalAgeDays: 0 }, 12],
+    [{ currentWeightKg: 1.19, postnatalAgeDays: 3 }, [15, 15, 24, 24]],
+    [{ currentWeightKg: 1.2, postnatalAgeDays: 7 }, [10, 15, 12, 18]],
+    [{ currentWeightKg: 1.2, postnatalAgeDays: 8 }, [10, 15, 8, 12]],
+    [{ currentWeightKg: 2.0, postnatalAgeDays: 3 }, [10, 15, 12, 18]],
+    [{ currentWeightKg: 2.01, postnatalAgeDays: 7 }, [10, 15, 8, 12]],
+    [{ currentWeightKg: 2.01, postnatalAgeDays: 8 }, [10, 15, 6, 8]],
+  ])("matches IDAI 2013 weight & day-7 boundary %#", (override, expected) => {
+    const idai = vanc(override).references.IDAI;
+    expect([
+      idai.doseMinMgPerKg,
+      idai.doseMaxMgPerKg,
+      idai.intervalMinHours,
+      idai.intervalMaxHours,
+    ]).toEqual(expected);
+  });
+
+  it.each([
+    [{ gestationalAgeWeeks: 26, postnatalAgeDays: 2 }, 18],
+    [{ gestationalAgeWeeks: 26, postnatalAgeDays: 3 }, 12],
+    [{ gestationalAgeWeeks: 30, postnatalAgeDays: 14 }, 12],
+    [{ gestationalAgeWeeks: 30, postnatalAgeDays: 15 }, 8],
     [{ gestationalAgeWeeks: 37, postnatalAgeDays: 7 }, 12],
     [{ gestationalAgeWeeks: 37, postnatalAgeDays: 8 }, 8],
     [{ gestationalAgeWeeks: 43, postnatalAgeDays: 14 }, 6],
-  ])("covers ANMF PMA/PNA boundary %#", (override, hours) => {
-    expect(vanc(override).recommendations.anmf2024.interval).toMatchObject({ kind: "single", hours });
+  ])("matches ANMF 2024 PMA/PNA boundary %#", (override, hours) => {
+    expect(vanc(override).references.ANMF.intervalMinHours).toBe(hours);
   });
 
-  it("adds severe infection consideration and hypothermia TDM note without changing maintenance dose", () => {
-    const rec = vanc({ severeSepsisOrHighRiskInfection: true, therapeuticHypothermia: true }).recommendations.anmf2024;
-    expect(rec.dose.minMgPerKg).toBe(15);
-    expect(rec.notes.join(" ")).toContain("dosis muatan 20 mg/kg");
-    expect(rec.notes.join(" ")).toContain("sebelum dosis ke-2");
-  });
-
-  it("reports unavailable renal data without assuming normal", () => {
-    const result = vanc({ renalDataAvailable: false, serumCreatinineMgDl: undefined, urineOutputMlKgHour: undefined });
-    expect(result.renalStatus).toBe("data-unavailable");
-    expect(result.globalWarnings[0]?.code).toBe("RENAL_DATA_UNAVAILABLE");
-  });
-
-  it("warns when UOP is absent and the combined renal criterion is incomplete", () => {
-    const result = vanc({ serumCreatinineMgDl: 0.5, urineOutputMlKgHour: undefined });
-    expect(result.renalStatus).toBe("no-renal-impairment-criteria-met");
-    expect(result.globalWarnings).toContainEqual(
-      expect.objectContaining({ code: "RENAL_URINE_OUTPUT_UNAVAILABLE" }),
-    );
+  it("keeps all 4 regimens visible and adds renal notes on renal impairment (S6)", () => {
+    const res = vanc({ gestationalAgeWeeks: 26, postnatalAgeDays: 2, currentWeightKg: 0.74, serumCreatinineMgDl: 1.1, urineOutputMlKgHour: 1.8 });
+    expect(res.renalCriteriaMet.length).toBeGreaterThan(0);
+    expect(res.references.PPK.available).toBe(true);
+    expect(res.references.ANMF.available).toBe(true);
+    expect(res.renalNotes.join(" ")).toContain("dosis TUNGGAL 10 mg/kg");
+    const titlesAndMsgs = res.patientWarnings.map((w) => w.title + w.message).join(" ");
+    expect(titlesAndMsgs).toContain("72 jam pertama");
+    expect(titlesAndMsgs).toContain("Evans dkk., 2023");
   });
 });

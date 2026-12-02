@@ -170,7 +170,7 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 
 @media print {
   @page {
-    size: A4 portrait;
+    size: A4 landscape;
     margin: 12mm;
   }
 
@@ -191,7 +191,9 @@ h1, h2, h3, h4, h5, h6, .font-serif {
   body {
     background: white !important;
     color: black !important;
-    font-size: 10pt;
+    font-size: 9pt;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
     /* A mobile menu may have locked scrolling before Ctrl+P. */
     overflow: visible !important;
   }
@@ -201,12 +203,14 @@ h1, h2, h3, h4, h5, h6, .font-serif {
     padding: 0 !important;
   }
 
+  .print-active,
   .print-always,
   .print-evaluation {
     display: block !important;
   }
 
   /* Only the selected patient report may print; retain hidden tab semantics. */
+  .print-active[hidden],
   .print-always[hidden],
   .print-evaluation[hidden] {
     display: none !important;

@@ -1,105 +1,82 @@
 import { describe, expect, it } from "vitest";
+import { CALCULATOR_RULE_VERSION } from "../constants";
+import { checkExtremeDose, evaluateRegimen } from "../evaluation-engine";
 import { calculateRecommendations } from "../recommendation-engine";
-import { evaluateRegimen } from "../evaluation-engine";
 import { patient } from "./fixtures";
 
-// Rule IDs: CORE-RESULT-001, EVAL-DOSE-001, EVAL-MANUAL-001.
-describe("recommendation and evaluation engine", () => {
-  it("returns three independently labeled recommendations and a stable rule version", () => {
+describe("recommendation and evaluation engine (v22)", () => {
+  it("returns four independent references and rule version 2026.12.01", () => {
     const result = calculateRecommendations(patient());
-    expect(Object.keys(result.recommendations)).toEqual([
-      "institutionalPrimary",
-      "institutionalAgeComparator",
-      "anmf2024",
-    ]);
-    expect(result.calculatorRuleVersion).toBe("2026.11.03");
-    expect(result.qualitativeReferenceNotes).toHaveLength(4);
-    expect(result.qualitativeReferenceNotes.join(" ")).toContain("WHO 2024");
-    expect(result.qualitativeReferenceNotes.join(" ")).toContain("Swiss Society of Neonatology 2024");
-    expect(result.qualitativeReferenceNotes.join(" ")).toContain("JAID/JSC 2021");
-    expect(result.qualitativeReferenceNotes.join(" ")).toContain("ACOG 2020/AAP");
+    expect(Object.keys(result.references)).toEqual(["PPK", "PNPK", "IDAI", "ANMF"]);
+    expect(result.calculatorRuleVersion).toBe(CALCULATOR_RULE_VERSION);
+    expect(CALCULATOR_RULE_VERSION).toBe("2026.12.01");
   });
 
-  it.each([
-    ["gentamisin", "ampisilin/penisilin + gentamisin"],
-    ["amikasin", "resistensi gentamisin tinggi"],
-    ["vankomisin", "kecurigaan MRSA/CoNS"],
-  ] as const)("returns notebook-specific qualitative notes for %s", (antibiotic, expected) => {
-    const notes = calculateRecommendations(patient({ antibiotic })).qualitativeReferenceNotes;
-    expect(notes).toHaveLength(4);
-    expect(notes.join(" ")).toContain(expected);
-  });
-
-  it.each([
-    ["gentamisin", "PPK RSUP Dr. M. Djamil + PNPK 2021", "PNPK Tata Laksana Sepsis pada Anak"],
-    ["amikasin", "PPK RSUP Dr. M. Djamil + PNPK 2021", "PNPK Tata Laksana Sepsis pada Anak"],
-    ["vankomisin", "UNC Medical Center 2023", "UNC Medical Center, Vancomycin Dosing"],
-  ] as const)("menggunakan rujukan PPK/PNPK atau UNC untuk %s", (antibiotic, label, source) => {
-    const recommendations = calculateRecommendations(patient({ antibiotic })).recommendations;
-    expect(recommendations.institutionalPrimary.provenanceLabel).toBe(label);
-    expect(recommendations.institutionalPrimary.provenanceDetail).toContain(source);
-    expect(JSON.stringify(recommendations.institutionalPrimary)).not.toMatch(/\bSPO\b/);
-    expect(JSON.stringify(recommendations.institutionalAgeComparator)).not.toMatch(/\bSPO\b/);
-  });
-
-  it("evaluates inclusive dose boundaries and above/below deviations", () => {
-    const result = calculateRecommendations(patient({ currentWeightKg: 1 }));
-    const base = {
-      manualDoseMinMg: 5,
-      manualDoseMaxMg: 7.5,
-      manualIntervalMinHours: 24,
-      manualIntervalMaxHours: 48,
-      actualIntervalHours: 24,
-    };
-    expect(evaluateRegimen(result, { ...base, actualDoseMg: 5 }).targets[0]?.actualDose.status).toBe("sesuai");
-    expect(evaluateRegimen(result, { ...base, actualDoseMg: 7.5 }).targets[0]?.actualDose.status).toBe("sesuai");
-    expect(evaluateRegimen(result, { ...base, actualDoseMg: 4 }).targets[0]?.actualDose.status).toBe("kurang");
-    expect(evaluateRegimen(result, { ...base, actualDoseMg: 8 }).targets[0]?.actualDose.status).toBe("berlebih");
-  });
-
-  it("compares manual bounds independently without midpoint appropriateness", () => {
-    const result = calculateRecommendations(patient({ currentWeightKg: 1 }));
-    const evaluation = evaluateRegimen(result, {
-      manualDoseMinMg: 4,
-      manualDoseMaxMg: 8,
-      manualIntervalMinHours: 24,
-      manualIntervalMaxHours: 48,
-      actualDoseMg: 6,
-      actualIntervalHours: 24,
-    });
-    expect(evaluation.targets[0]?.manualDose.lowerBound?.direction).toBe("lebih-kecil");
-    expect(evaluation.targets[0]?.manualDose.upperBound?.direction).toBe("lebih-besar");
-  });
-
-  it("uses one range-aware state for a fixed recommendation", () => {
-    const result = calculateRecommendations(patient({ antibiotic: "amikasin", currentWeightKg: 1 }));
-    const evaluation = evaluateRegimen(result, {
-      manualDoseMinMg: 12,
-      manualDoseMaxMg: 18,
-      manualIntervalMinHours: 24,
-      manualIntervalMaxHours: 24,
-      actualDoseMg: 15,
-      actualIntervalHours: 24,
-    });
-    expect(evaluation.targets[0]?.manualDose).toMatchObject({
-      fixedRecommendation: true,
-      upperBound: null,
-      lowerBound: { direction: "mencakup" },
-    });
-  });
-
-  it("does not require interval inputs for the renal vancomycin single-dose pathway", () => {
-    const result = calculateRecommendations(
-      patient({ antibiotic: "vankomisin", serumCreatinineMgDl: 1 }),
+  it("evaluates three separate measures without tolerance (F1-F7)", () => {
+    const gent = calculateRecommendations(
+      patient({ gestationalAgeWeeks: 33, postnatalAgeDays: 8, currentWeightKg: 1.72 }),
     );
-    const evaluation = evaluateRegimen(result, {
-      manualDoseMinMg: 10,
-      manualDoseMaxMg: 10,
+    const ev = evaluateRegimen(gent, {
+      actualDoseMg: 8.6,
+      actualIntervalHours: 36,
+      hasManual: false,
+      manualDoseMinMg: null,
+      manualDoseMaxMg: null,
       manualIntervalMinHours: null,
       manualIntervalMaxHours: null,
-      actualDoseMg: 10,
-      actualIntervalHours: null,
     });
-    expect(evaluation.targets.every((target) => target.actualInterval.status === "tidak-dapat-dievaluasi")).toBe(true);
+    expect(ev.targets.PPK.dose.category).toBe("Sesuai");
+    expect(ev.targets.PPK.frequency.category).toBe("Sesuai");
+    expect(ev.targets.PPK.daily.category).toBe("Sesuai");
+    expect(ev.targets.PNPK.dose.category).toBe("Sesuai");
+    expect(ev.targets.PNPK.frequency.category).toBe("Lebih jarang");
+    expect(ev.targets.PNPK.frequency.formattedText).toBe(
+      "Lebih jarang (-0,333 dosis/hari; -33,3%; interval 36 jam lebih panjang dari 24 jam)",
+    );
+    expect(ev.targets.PNPK.daily.category).toBe("Di bawah rentang");
+  });
+
+  it("applies zero tolerance on single-value references and detects extreme doses", () => {
+    const gent = calculateRecommendations(
+      patient({ gestationalAgeWeeks: 33, postnatalAgeDays: 8, currentWeightKg: 1.72 }),
+    );
+    const ev = evaluateRegimen(gent, {
+      actualDoseMg: 9,
+      actualIntervalHours: 24,
+      hasManual: false,
+      manualDoseMinMg: null,
+      manualDoseMaxMg: null,
+      manualIntervalMinHours: null,
+      manualIntervalMaxHours: null,
+    });
+    expect(ev.targets.ANMF.dose.formattedText).toBe("Di atas rentang (+0,4 mg; +4,7%)");
+
+    const vanc = calculateRecommendations(
+      patient({ antibiotic: "vankomisin", gestationalAgeWeeks: 38, postnatalAgeDays: 5, currentWeightKg: 3 }),
+    );
+    expect(checkExtremeDose(vanc, 100)).toBe("atas");
+    expect(checkExtremeDose(vanc, 45)).toBeNull();
+    expect(checkExtremeDose(vanc, 20)).toBe("bawah");
+  });
+
+  it("marks all 12 actual cells Tidak dapat dinilai on renal impairment while still evaluating manual calculation", () => {
+    const res = calculateRecommendations(
+      patient({ antibiotic: "gentamisin", gestationalAgeWeeks: 38, postnatalAgeDays: 5, currentWeightKg: 3, serumCreatinineMgDl: 1.2, urineOutputMlKgHour: 2 }),
+    );
+    const ev = evaluateRegimen(res, {
+      actualDoseMg: 15,
+      actualIntervalHours: 24,
+      hasManual: true,
+      manualDoseMinMg: 15,
+      manualDoseMaxMg: 15,
+      manualIntervalMinHours: 24,
+      manualIntervalMaxHours: 48,
+    });
+    for (const code of ["PPK", "PNPK", "IDAI", "ANMF"] as const) {
+      expect(ev.targets[code].dose.category).toBe("Tidak dapat dinilai");
+      expect(ev.targets[code].frequency.category).toBe("Tidak dapat dinilai");
+      expect(ev.targets[code].daily.category).toBe("Tidak dapat dinilai");
+      expect(ev.targets[code].manualDose?.category).toBe("Sesuai");
+    }
   });
 });

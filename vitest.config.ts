@@ -12,7 +12,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts", "scripts/**/*.test.mjs", "tests/neonatal-v20-acceptance.test.ts"],
+    include: ["src/**/*.test.ts", "scripts/**/*.test.mjs"],
     coverage: { reporter: ["text", "html"] },
   },
 });

@@ -2,50 +2,73 @@ import { describe, expect, it } from "vitest";
 import { calculateRecommendations } from "../recommendation-engine";
 import { patient } from "./fixtures";
 
-// Rule IDs: AMIK-INST-001, AMIK-ANMF-001, AMIK-ANMF-002, AMIK-TDM-001,
-// AMIK-RENAL-001.
 function amik(overrides = {}) {
   return calculateRecommendations(patient({ antibiotic: "amikasin", ...overrides }));
 }
 
-describe("amikacin rules", () => {
-  it("returns institutional 15 mg/kg q24h", () => {
-    const rec = amik().recommendations.institutionalPrimary;
-    expect(rec.dose).toMatchObject({ minMgPerKg: 15, maxMgPerKg: 15, minTotalMg: 22.5, maxTotalMg: 22.5 });
-    expect(rec.interval).toMatchObject({ kind: "single", hours: 24 });
+describe("amikacin rules across 4 independent references (v22)", () => {
+  it("computes PPK (15 mg/kg tiap 24 jam) and PNPK (15-20 mg/kg/hari in 1 dose)", () => {
+    const res = amik({ gestationalAgeWeeks: 30, postnatalAgeDays: 4, currentWeightKg: 1.38 });
+    expect(res.references.PPK).toMatchObject({
+      doseMinMgPerKg: 15,
+      doseMaxMgPerKg: 15,
+      intervalMinHours: 24,
+      dailyMinMgPerKg: 15,
+    });
+    expect(res.references.PNPK).toMatchObject({
+      doseMinMgPerKg: 15,
+      doseMaxMgPerKg: 20,
+      intervalMinHours: 24,
+      dailyMinMgPerKg: 15,
+      dailyMaxMgPerKg: 20,
+    });
   });
 
   it.each([
-    [{ gestationalAgeWeeks: 27, gestationalAgeDays: 3, postnatalAgeDays: 7 }, 14, 48],
-    [{ gestationalAgeWeeks: 24, postnatalAgeDays: 28 }, 12, 36],
-    [{ gestationalAgeWeeks: 29, postnatalAgeDays: 0 }, 14, 48],
-    [{ gestationalAgeWeeks: 29, postnatalAgeDays: 7 }, 12, 36],
-    [{ gestationalAgeWeeks: 32, postnatalAgeDays: 8 }, 12, 24],
-    [{ gestationalAgeWeeks: 34, postnatalAgeDays: 0 }, 12, 36],
-  ])("matches notebook ANMF PMA/PNA boundary %#", (override, mgPerKg, hours) => {
-    const rec = amik(override).recommendations.anmf2024;
-    expect(rec.dose.minMgPerKg).toBe(mgPerKg);
-    expect(rec.interval).toMatchObject({ kind: "single", hours });
+    [{ gestationalAgeWeeks: 27, postnatalAgeDays: 6 }, 36],
+    [{ gestationalAgeWeeks: 28, postnatalAgeDays: 0 }, 24],
+    [{ gestationalAgeWeeks: 29, postnatalAgeDays: 6 }, 24],
+    [{ gestationalAgeWeeks: 30, postnatalAgeDays: 0 }, 18],
+    [{ gestationalAgeWeeks: 35, postnatalAgeDays: 6 }, 18],
+    [{ gestationalAgeWeeks: 36, postnatalAgeDays: 0 }, 12],
+    [{ gestationalAgeWeeks: 37, postnatalAgeDays: 7 }, 12],
+    [{ gestationalAgeWeeks: 37, postnatalAgeDays: 8 }, 8],
+    [{ gestationalAgeWeeks: 36, postnatalAgeDays: 6 }, 12],
+    [{ gestationalAgeWeeks: 36, postnatalAgeDays: 10 }, 8],
+  ])("matches IDAI 2013 corrected age boundary %#", (override, hours) => {
+    const idai = amik(override).references.IDAI;
+    expect(idai.doseMinMgPerKg).toBe(7.5);
+    expect(idai.intervalMinHours).toBe(hours);
   });
 
-  it("adds 12 hours once when hypothermia and/or COX modifier is active", () => {
-    expect(amik({ therapeuticHypothermia: true }).recommendations.anmf2024.interval).toMatchObject({ hours: 48 });
-    expect(amik({ coxInhibitorTherapy: true }).recommendations.anmf2024.interval).toMatchObject({ hours: 48 });
+  it.each([
+    [{ gestationalAgeWeeks: 28, postnatalAgeDays: 7 }, 14, 48],
+    [{ gestationalAgeWeeks: 28, postnatalAgeDays: 8 }, 12, 36],
+    [{ gestationalAgeWeeks: 30, postnatalAgeDays: 4 }, 12, 36],
+    [{ gestationalAgeWeeks: 33, postnatalAgeDays: 8 }, 12, 24],
+    [{ gestationalAgeWeeks: 35, postnatalAgeDays: 0 }, 12, 24],
+  ])("matches ANMF 2024 PMA/PNA boundary %#", (override, mgPerKg, hours) => {
+    const anmf = amik(override).references.ANMF;
+    expect(anmf.doseMinMgPerKg).toBe(mgPerKg);
+    expect(anmf.intervalMinHours).toBe(hours);
+  });
+
+  it("adds 12h once when hypothermia and/or COX inhibitor active (S11)", () => {
     expect(
-      amik({ therapeuticHypothermia: true, coxInhibitorTherapy: true }).recommendations.anmf2024.interval,
-    ).toMatchObject({ hours: 48 });
-  });
-
-  it("includes the notebook-derived ANMF TDM targets", () => {
-    const notes = amik().recommendations.anmf2024.notes.join(" ");
-    expect(notes).toContain("peak 20–35 mg/L");
-    expect(notes).toContain("hingga 40 mg/L pada infeksi berat");
-    expect(notes).toContain("trough <5 mg/L");
-  });
-
-  it("adds review warning without automatic renal adjustment", () => {
-    const rec = amik({ serumCreatinineMgDl: 1 }).recommendations.institutionalPrimary;
-    expect(rec.interval).toMatchObject({ hours: 24 });
-    expect(rec.warnings[0]?.message).toContain("tidak melakukan penyesuaian ginjal otomatis");
+      amik({ gestationalAgeWeeks: 39, postnatalAgeDays: 1, therapeuticHypothermia: true }).references.ANMF
+        .intervalMinHours,
+    ).toBe(36);
+    expect(
+      amik({ gestationalAgeWeeks: 39, postnatalAgeDays: 1, coxInhibitorTherapy: true }).references.ANMF
+        .intervalMinHours,
+    ).toBe(36);
+    expect(
+      amik({
+        gestationalAgeWeeks: 39,
+        postnatalAgeDays: 1,
+        therapeuticHypothermia: true,
+        coxInhibitorTherapy: true,
+      }).references.ANMF.intervalMinHours,
+    ).toBe(36);
   });
 });
