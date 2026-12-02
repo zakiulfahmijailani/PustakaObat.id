@@ -979,8 +979,8 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
         hidden={tab !== "recommendation"}
         className={tab === "recommendation" ? "print-active" : "print-hide"}
       >
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.4fr)]">
-          <div className="rounded-2xl border border-border bg-surface p-5 print-hide">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.4fr)]">
+          <div className="min-w-0 rounded-2xl border border-border bg-surface p-5 print-hide">
             <PatientFormFields
               prefix="rec"
               form={recForm}
@@ -1029,7 +1029,7 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
             </div>
           </div>
 
-          <div ref={recResultRef} className="space-y-4 scroll-mt-24">
+          <div ref={recResultRef} className="min-w-0 space-y-4 scroll-mt-24">
             {recErrorMsg && (
               <WarningBox
                 warning={{
@@ -1062,7 +1062,7 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
                 </div>
               </div>
             ) : (
-              <div className="space-y-4 rounded-2xl border border-border bg-surface p-5" aria-live="polite">
+              <div className="min-w-0 space-y-4 rounded-2xl border border-border bg-surface p-5" aria-live="polite">
                 {/* Print-only PustakaObat.id header */}
                 <div className="hidden items-center justify-between border-b border-border pb-3 print:flex">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1177,8 +1177,8 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
         hidden={tab !== "evaluation"}
         className={tab === "evaluation" ? "print-active" : "print-hide"}
       >
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.4fr)]">
-          <div className="space-y-4 rounded-2xl border border-border bg-surface p-5 print-hide">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.4fr)]">
+          <div className="min-w-0 space-y-4 rounded-2xl border border-border bg-surface p-5 print-hide">
             <div className="rounded-xl border border-info/25 bg-info/5 p-3 text-xs leading-relaxed text-text-muted">
               Bagian ini dapat dipakai <strong>tanpa</strong> mengisi bagian Rekomendasi Dosis. Bila pasien yang sama sudah diisi di Rekomendasi Dosis, klik tombol salin di bawah.
               <Button
@@ -1348,7 +1348,7 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
             </div>
           </div>
 
-          <div ref={evalResultRef} className="space-y-4 scroll-mt-24">
+          <div ref={evalResultRef} className="min-w-0 space-y-4 scroll-mt-24">
             {evalErrorMsg && (
               <WarningBox
                 warning={{
@@ -1383,7 +1383,7 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
                 </div>
               </div>
             ) : (
-              <div className="space-y-4 rounded-2xl border border-border bg-surface p-5" aria-live="polite">
+              <div className="min-w-0 space-y-4 rounded-2xl border border-border bg-surface p-5" aria-live="polite">
                 {/* Print-only PustakaObat.id header */}
                 <div className="hidden items-center justify-between border-b border-border pb-3 print:flex">
                   {/* eslint-disable-next-line @next/next/no-img-element */}

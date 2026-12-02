@@ -1,9 +1,9 @@
-import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   BATCH_RESULT_HEADERS,
   FORBIDDEN_TERMS,
   batchProcessFromSheet,
+  resolveV22ParityFixtures,
 } from "./parity-helpers";
 import {
   buildBatchResultWorkbook,
@@ -255,14 +255,20 @@ describe("v22 display check cases (a)-(f), T35-T40, PDF & Excel parity", () => {
     }
   });
 
-  it("achieves 100% parity with uji_web_1 & uji_web_2 Diharapkan + SciPy stats when reference files exist", async () => {
-    const inputPath = "C:\\Users\\zakiu\\Downloads\\uji_web_1_unggah_ke_batch_v22.xlsx";
-    const expectedPath = "C:\\Users\\zakiu\\Downloads\\uji_web_2_pembanding_v22.xlsx";
-    if (!fs.existsSync(inputPath) || !fs.existsSync(expectedPath)) return;
+  it("achieves 100% parity with uji_web_1 & uji_web_2 Diharapkan + SciPy stats (fails in strict mode, skips cleanly when optional files missing)", async (ctx) => {
+    const resolved = resolveV22ParityFixtures();
+    if (!resolved.inputPath || !resolved.expectedPath) {
+      if (resolved.strict) {
+        throw new Error(`NEONATAL_V22_STRICT=1: ${resolved.skipReason}`);
+      }
+      console.warn(`[SKIP v22-parity] ${resolved.skipReason}`);
+      ctx.skip();
+      return;
+    }
 
     const ExcelJS = await import("exceljs");
     const wbIn = new ExcelJS.Workbook();
-    await wbIn.xlsx.readFile(inputPath);
+    await wbIn.xlsx.readFile(resolved.inputPath);
     const wsIn = wbIn.getWorksheet("Data Pasien")!;
     const table: unknown[][] = [];
     for (let r = 1; r <= wsIn.actualRowCount; r += 1) {
@@ -276,19 +282,29 @@ describe("v22 display check cases (a)-(f), T35-T40, PDF & Excel parity", () => {
     const batch = batchProcessFromSheet(table);
     expect(batch.processedCount).toBe(36);
     expect(batch.skippedCount).toBe(4);
-    expect(batch.skippedWarnings.map((w) => w.slice(0, 14))).toEqual([
-      "Baris 32 (T31)",
-      "Baris 33 (T32)",
-      "Baris 34 (T33)",
-      "Baris 35 (T34)",
-    ]);
+    expect(batch.skippedWarnings).toHaveLength(4);
+    expect(batch.skippedWarnings[0]).toContain("Baris 32 (T31)");
+    expect(batch.skippedWarnings[0].toLowerCase()).toContain("usia pascalahir 29");
+    expect(batch.skippedWarnings[1]).toContain("Baris 33 (T32)");
+    expect(batch.skippedWarnings[1].toLowerCase()).toContain("1720");
+    expect(batch.skippedWarnings[1].toLowerCase()).toContain("gram");
+    expect(batch.skippedWarnings[2]).toContain("Baris 34 (T33)");
+    expect(batch.skippedWarnings[2].toLowerCase()).toContain("usia gestasi");
+    expect(batch.skippedWarnings[2]).toContain("0-6");
+    expect(batch.skippedWarnings[3]).toContain("Baris 35 (T34)");
+    expect(batch.skippedWarnings[3]).toContain("Gentamycin");
+    expect(batch.skippedWarnings[3].toLowerCase()).toContain("tidak dikenali");
 
     const wbExp = new ExcelJS.Workbook();
-    await wbExp.xlsx.readFile(expectedPath);
+    await wbExp.xlsx.readFile(resolved.expectedPath);
     const wsExp = wbExp.getWorksheet("Diharapkan")!;
     const expHeaders = Array.from({ length: 45 }, (_, i) => String(wsExp.getCell(1, i + 1).value));
+    expect(expHeaders).toHaveLength(45);
     expect([...BATCH_RESULT_HEADERS]).toEqual(expHeaders);
 
+    // Explicitly compare all 45 columns across all 36 processed rows = 1,620 cells
+    let comparedCells = 0;
+    expect(batch.records).toHaveLength(36);
     for (let r = 0; r < batch.records.length; r += 1) {
       const rec = batch.records[r];
       for (let c = 0; c < 45; c += 1) {
@@ -300,7 +316,17 @@ describe("v22 display check cases (a)-(f), T35-T40, PDF & Excel parity", () => {
         } else {
           expect(String(actualVal ?? "").trim()).toBe(String(expectedVal ?? "").trim());
         }
+        comparedCells += 1;
       }
+    }
+    expect(comparedCells).toBe(1620);
+
+    // Cross-check T31-T34 presence and expected reason semantics on comparator's Dilewati sheet
+    const wsSkipped = wbExp.worksheets.find((s) => s.name.toLowerCase().includes("dilewati"));
+    expect(wsSkipped).toBeDefined();
+    if (wsSkipped) {
+      const skippedCodes = Array.from({ length: 4 }, (_, idx) => String(wsSkipped.getCell(idx + 2, 1).value).trim());
+      expect(skippedCodes).toEqual(["T31", "T32", "T33", "T34"]);
     }
 
     // Verify statistical test outputs against regenerated notebook SciPy oracle

@@ -58,3 +58,6 @@ __pycache__/
 # object-storage payloads. Keep every local package out of Git.
 /data/imports/full-label-v3.2/
 /data/imports/*full_label*v3_2*/
+
+# Private v22 customer acceptance Excel workbooks (if staged locally)
+/tests/fixtures/neonatal/v22/*.xlsx
