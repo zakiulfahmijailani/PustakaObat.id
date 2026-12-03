@@ -8,7 +8,7 @@ const contentSecurityPolicy = [
   "object-src 'none'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.googleusercontent.com",
+  "img-src 'self' data: blob: https://*.googleusercontent.com https://sippmi.unand.ac.id",
   "font-src 'self' data:",
   "connect-src 'self'",
   "media-src 'self'",
@@ -18,6 +18,15 @@ const contentSecurityPolicy = [
 ].join('; ')
 
 const nextConfig: NextConfig = {
+  images: {
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: 'sippmi.unand.ac.id',
+        pathname: '/foto/**',
+      },
+    ],
+  },
   async headers() {
     return [
       {

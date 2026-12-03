@@ -106,7 +106,7 @@ export default async function DrugSearchPage({ searchParams }: { searchParams: P
           <>
             {page === 1 && monographs.length > 0 && (
               <div className="mt-2">
-                <div className="flex items-center gap-2 px-3 pb-1 pt-5 text-xs font-bold uppercase tracking-[0.16em] text-primary"><BookOpenCheck size={16} /> Monografi terverifikasi</div>
+                <div className="flex items-center gap-2 px-3 pb-1 pt-5 text-xs font-bold uppercase tracking-[0.16em] text-primary"><BookOpenCheck size={16} /> Monografi terbit</div>
                 {monographs.map((drug) => <MonographLibraryRow key={drug.id} drug={drug} />)}
               </div>
             )}

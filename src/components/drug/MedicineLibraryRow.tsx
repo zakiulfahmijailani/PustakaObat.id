@@ -22,13 +22,19 @@ export function MonographLibraryRow({ drug }: { drug: PublicMonographSummary }) 
             <Link href={`/obat/${drug.slug}`} className="before:absolute before:inset-0 font-serif text-xl font-semibold capitalize text-text decoration-1 underline-offset-4 hover:text-primary hover:underline">
               {drug.display_name}
             </Link>
-            <Badge variant="success"><BadgeCheck className="mr-1" size={12} /> Diverifikasi apoteker</Badge>
+            <Badge variant={drug.is_complete_core ? 'success' : 'warning'}>
+              <BadgeCheck className="mr-1" size={12} />
+              {drug.is_complete_core
+                ? 'Terverifikasi apoteker'
+                : `Terverifikasi sebagian (${drug.published_section_count} bagian)`}
+            </Badge>
           </div>
           <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-text-muted">
-            {drug.summary || 'Monografi obat berbahasa Indonesia yang telah melalui peninjauan editorial.'}
+            {drug.summary || 'Monografi obat berbahasa Indonesia dengan bagian yang telah melalui peninjauan apoteker.'}
           </p>
           <div className="mt-3 flex flex-wrap gap-2 text-xs text-text-muted">
-            {drug.drug_class && <span>{drug.drug_class}</span>}
+            {drug.reviewer_name && <span>Ditinjau oleh {drug.reviewer_name}</span>}
+            {drug.drug_class && <>{drug.reviewer_name && <span aria-hidden="true">·</span>}<span>{drug.drug_class}</span></>}
             {drug.dosage_form && <><span aria-hidden="true">·</span><span>{drug.dosage_form}</span></>}
           </div>
         </div>

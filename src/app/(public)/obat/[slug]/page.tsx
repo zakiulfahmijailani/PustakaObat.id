@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowLeft, ArrowUpRight, BadgeCheck, CalendarDays, CircleAlert, FileCheck2, Globe2, Info, Pill, ShieldCheck, ShieldQuestion } from 'lucide-react'
@@ -34,6 +35,18 @@ function formatDate(value: string | null | undefined) {
   return value ? dateFormatter.format(new Date(value)) : null
 }
 
+function ReviewerAttributionLink({ name, slug }: { name: string; slug: string | null }) {
+  if (!slug) return <strong className="font-semibold text-text">{name}</strong>
+  return (
+    <Link
+      href={`/apoteker/${slug}`}
+      className="font-semibold text-primary underline decoration-primary/40 underline-offset-4 hover:text-primary-hover hover:decoration-primary"
+    >
+      {name}
+    </Link>
+  )
+}
+
 export default async function DrugDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
   const [localDrug, whoResult] = await Promise.all([
@@ -45,10 +58,28 @@ export default async function DrugDetailPage({ params }: { params: Promise<{ slu
   if (!localDrug && !medicine) notFound()
 
   if (localDrug) {
-    const reviewedAt = formatDate(localDrug.reviewed_at || localDrug.published_at || localDrug.updated_at)
     const requiredSections = ['indication', 'dosage', 'side_effects', 'contraindication', 'warnings']
     const publishedSectionTypes = new Set(localDrug.sections.map((section) => section.section_type))
     const completeCoreMonograph = requiredSections.every((section) => publishedSectionTypes.has(section))
+    const publishedAt = formatDate(localDrug.published_at)
+
+    const reviewersMap = new Map<string, { name: string; slug: string | null; latestApprovedAt: string | null }>()
+    for (const section of localDrug.sections) {
+      if (!section.reviewer_name) continue
+      const key = section.approved_by || section.reviewer_name
+      const existing = reviewersMap.get(key)
+      if (!existing || (section.approved_at && (!existing.latestApprovedAt || section.approved_at > existing.latestApprovedAt))) {
+        reviewersMap.set(key, {
+          name: section.reviewer_name,
+          slug: section.reviewer_slug,
+          latestApprovedAt: section.approved_at,
+        })
+      }
+    }
+    const uniqueReviewers = [...reviewersMap.values()]
+    const singleReviewer = uniqueReviewers.length === 1 ? uniqueReviewers[0] : null
+    const reviewedAt = formatDate(singleReviewer?.latestApprovedAt || localDrug.reviewed_at)
+
     return (
       <div className="print-container container max-w-5xl px-4 pb-28">
         <Link href="/obat" className="print-hide mb-5 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-primary"><ArrowLeft size={17} /> Kembali ke pustaka</Link>
@@ -60,7 +91,10 @@ export default async function DrugDetailPage({ params }: { params: Promise<{ slu
               <h1 className="font-serif text-4xl font-bold capitalize leading-tight text-text md:text-5xl">{localDrug.display_name}</h1>
               {localDrug.name !== localDrug.display_name && <p className="mt-1 text-sm text-text-muted">Nama produk: {localDrug.name}</p>}
             </div>
-            <Badge variant={completeCoreMonograph ? 'success' : 'warning'} className="px-3 py-1"><BadgeCheck className="mr-1" size={13} />{completeCoreMonograph ? 'Terverifikasi apoteker' : 'Terverifikasi sebagian'}</Badge>
+            <Badge variant={completeCoreMonograph ? 'success' : 'warning'} className="px-3 py-1">
+              <BadgeCheck className="mr-1" size={13} />
+              {completeCoreMonograph ? 'Terverifikasi apoteker' : `Terverifikasi sebagian (${localDrug.sections.length} bagian)`}
+            </Badge>
           </div>
 
           <div className="mt-5 flex flex-wrap gap-2">
@@ -73,15 +107,58 @@ export default async function DrugDetailPage({ params }: { params: Promise<{ slu
 
           {localDrug.brand_names.length > 0 && <p className="mt-4 text-sm text-text-muted"><strong className="text-text">Nama dagang:</strong> {localDrug.brand_names.join(', ')}</p>}
 
-          <div className="mt-5 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-primary">
-            <BadgeCheck className="mr-2 inline" size={16} />
-            {localDrug.reviewer_name ? <>Diverifikasi oleh <strong>{localDrug.reviewer_name}</strong>{localDrug.reviewer_license ? ` (${localDrug.reviewer_license})` : ''}{reviewedAt ? ` pada ${reviewedAt}` : ''}.</> : <>Diterbitkan melalui alur editorial dan verifikasi PustakaObat.id{reviewedAt ? ` pada ${reviewedAt}` : ''}.</>}
+          <div className="mt-5 space-y-1.5 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-text">
+            <p className="text-primary">
+              <BadgeCheck className="mr-2 inline" size={16} />
+              {singleReviewer ? (
+                <>
+                  Ditinjau oleh <ReviewerAttributionLink name={singleReviewer.name} slug={singleReviewer.slug} />
+                  {reviewedAt ? ` pada ${reviewedAt}` : ''}
+                  {!completeCoreMonograph ? ` untuk ${localDrug.sections.length} bagian yang diterbitkan` : ''}.
+                </>
+              ) : uniqueReviewers.length > 1 ? (
+                <>
+                  Ditinjau per bagian oleh{' '}
+                  {uniqueReviewers.map((reviewer, index) => (
+                    <Fragment key={`${reviewer.name}-${index}`}>
+                      {index > 0 ? ', ' : ''}
+                      <ReviewerAttributionLink name={reviewer.name} slug={reviewer.slug} />
+                    </Fragment>
+                  ))}
+                  . Lihat nama peninjau dan tanggal review pada setiap bagian.
+                </>
+              ) : localDrug.reviewer_name ? (
+                <>
+                  Ditinjau oleh <ReviewerAttributionLink name={localDrug.reviewer_name} slug={localDrug.reviewer_slug} />
+                  {reviewedAt ? ` pada ${reviewedAt}` : ''}.
+                </>
+              ) : (
+                <>Diterbitkan melalui alur editorial dan verifikasi PustakaObat.id{reviewedAt ? ` pada ${reviewedAt}` : ''}.</>
+              )}
+            </p>
+            {(localDrug.publisher_name || publishedAt) && (
+              <p className="text-xs text-text-muted">
+                Diterbitkan ke pustaka oleh Admin{localDrug.publisher_name ? ` (${localDrug.publisher_name})` : ''}{publishedAt ? ` pada ${publishedAt}` : ''}.
+              </p>
+            )}
           </div>
 
           <div className="mt-5"><PrintMonographButton /></div>
         </header>
 
-        {!completeCoreMonograph && <section className="mt-5 rounded-xl border border-warning/30 bg-warning/5 p-5"><div className="flex gap-3"><CircleAlert className="mt-0.5 shrink-0 text-warning" size={21} /><div><h2 className="font-bold text-text">Monografi diterbitkan bertahap</h2><p className="mt-1 text-sm leading-relaxed text-text-muted">Hanya bagian yang telah disetujui Reviewer dan diterbitkan Admin yang tampil. Bagian lain akan ditambahkan setelah menyelesaikan alur editorial dan review.</p></div></div></section>}
+        {!completeCoreMonograph && (
+          <section className="mt-5 rounded-xl border border-warning/30 bg-warning/5 p-5">
+            <div className="flex gap-3">
+              <CircleAlert className="mt-0.5 shrink-0 text-warning" size={21} />
+              <div>
+                <h2 className="font-bold text-text">Monografi baru diterbitkan sebagian ({localDrug.sections.length} bagian)</h2>
+                <p className="mt-1 text-sm leading-relaxed text-text-muted">
+                  Hanya bagian di bawah ini yang telah disetujui Apoteker Peninjau dan diterbitkan Admin. Bagian lain yang belum tampil masih dalam penyusunan atau peninjauan dan belum boleh dianggap terverifikasi.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
 
         {localDrug.summary && (
           <section className="mt-5 rounded-xl border border-warning/30 bg-warning/5 p-5">
@@ -111,22 +188,58 @@ export default async function DrugDetailPage({ params }: { params: Promise<{ slu
           </aside>
 
           <main>
-            {localDrug.sections.length > 0 ? localDrug.sections.map((section, index) => (
-              <section id={section.section_type} key={section.id} className="print-break-inside-avoid mb-4 overflow-hidden rounded-xl border border-border bg-surface scroll-mt-28">
-                <div className="flex items-center gap-3 border-b border-border bg-surface-2 px-5 py-3">
-                  <span className="font-mono text-xs font-semibold text-primary">{String(index + 1).padStart(2, '0')}</span>
-                  <h2 className="flex-1 font-serif text-xl font-semibold text-text">{sectionLabels[section.section_type] || section.section_type}</h2>
-                  <Badge variant="success" className="text-xs">Bahasa Indonesia</Badge>
-                </div>
-                <div className="px-5 py-5"><RichTextContent value={section.content} className="text-[15px] leading-7 text-text/90" /></div>
-              </section>
-            )) : (
+            {localDrug.sections.length > 0 ? localDrug.sections.map((section, index) => {
+              const sectionApprovedAt = formatDate(section.approved_at)
+              return (
+                <section id={section.section_type} key={section.id} className="print-break-inside-avoid mb-4 overflow-hidden rounded-xl border border-border bg-surface scroll-mt-28">
+                  <div className="flex items-center gap-3 border-b border-border bg-surface-2 px-5 py-3">
+                    <span className="font-mono text-xs font-semibold text-primary">{String(index + 1).padStart(2, '0')}</span>
+                    <h2 className="flex-1 font-serif text-xl font-semibold text-text">{sectionLabels[section.section_type] || section.section_type}</h2>
+                    <Badge variant="success" className="text-xs">Bahasa Indonesia</Badge>
+                  </div>
+                  <div className="px-5 py-5"><RichTextContent value={section.content} className="text-[15px] leading-7 text-text/90" /></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-surface-2/50 px-5 py-3 text-xs text-text-muted">
+                    <span>
+                      {section.reviewer_name ? (
+                        <>Ditinjau oleh <ReviewerAttributionLink name={section.reviewer_name} slug={section.reviewer_slug} /></>
+                      ) : (
+                        'Ditinjau melalui alur editorial PustakaObat.id'
+                      )}
+                    </span>
+                    {sectionApprovedAt && <span>Tanggal review: {sectionApprovedAt}</span>}
+                  </div>
+                </section>
+              )
+            }) : (
               <section className="rounded-xl border border-dashed border-border p-8 text-center text-text-muted">Bagian monografi belum tersedia.</section>
             )}
 
             <section id="sumber" className="mt-5 rounded-xl border border-border border-l-[6px] border-l-text bg-surface p-6 scroll-mt-28">
               <div className="flex gap-3"><FileCheck2 className="mt-0.5 shrink-0 text-primary" size={22} /><div className="min-w-0"><h2 className="font-serif text-xl font-semibold text-text">Sumber &amp; versi dokumen</h2><p className="mt-2 text-sm leading-relaxed text-text-muted">Konten yang tampil adalah versi monografi yang telah diterbitkan PustakaObat.id. Setiap pembaruan wajib melewati peninjauan kembali sebelum tampil kepada publik.</p>
-                <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-[160px_1fr]"><dt className="font-semibold text-text">Pembaruan terakhir</dt><dd className="text-text-muted">{formatDate(localDrug.updated_at)}</dd>{localDrug.bpom_reg_number && <><dt className="font-semibold text-text">Nomor registrasi BPOM</dt><dd className="text-text-muted">{localDrug.bpom_reg_number}</dd></>}{localDrug.atc_code && <><dt className="font-semibold text-text">Kode ATC</dt><dd className="text-text-muted">{localDrug.atc_code}</dd></>}</dl>
+                <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-[170px_1fr]">
+                  {uniqueReviewers.length > 0 && (
+                    <>
+                      <dt className="font-semibold text-text">Peninjau apoteker</dt>
+                      <dd className="text-text-muted">
+                        {uniqueReviewers.map((reviewer, index) => (
+                          <Fragment key={`${reviewer.name}-${index}`}>
+                            {index > 0 ? ', ' : ''}
+                            <ReviewerAttributionLink name={reviewer.name} slug={reviewer.slug} />
+                          </Fragment>
+                        ))}
+                      </dd>
+                    </>
+                  )}
+                  {(localDrug.publisher_name || publishedAt) && (
+                    <>
+                      <dt className="font-semibold text-text">Admin penerbit</dt>
+                      <dd className="text-text-muted">{localDrug.publisher_name || 'Admin PustakaObat.id'}{publishedAt ? ` · ${publishedAt}` : ''}</dd>
+                    </>
+                  )}
+                  <dt className="font-semibold text-text">Pembaruan terakhir</dt><dd className="text-text-muted">{formatDate(localDrug.updated_at)}</dd>
+                  {localDrug.bpom_reg_number && <><dt className="font-semibold text-text">Nomor registrasi BPOM</dt><dd className="text-text-muted">{localDrug.bpom_reg_number}</dd></>}
+                  {localDrug.atc_code && <><dt className="font-semibold text-text">Kode ATC</dt><dd className="text-text-muted">{localDrug.atc_code}</dd></>}
+                </dl>
                 {localDrug.sources.length > 0 && <div className="mt-5"><p className="font-semibold text-text">Dokumen sumber</p><ul className="mt-2 space-y-1.5 text-sm text-text-muted">{localDrug.sources.map((source) => <li key={`${source.source_name}-${source.source_document_id}`}>{source.source_url ? <a href={source.source_url} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-4">{source.source_name} · {source.source_document_id}</a> : <span>{source.source_name} · {source.source_document_id}</span>}</li>)}</ul></div>}
                 {medicine?.official_source_url && <a href={medicine.official_source_url} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-primary">Buka sumber WHO <ArrowUpRight size={16} /></a>}
               </div></div>

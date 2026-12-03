@@ -2,6 +2,7 @@ import 'server-only'
 
 import { queryNeon } from '@/lib/neon/server'
 import { validateEditorialEvidenceBinding } from '@/lib/full-label/editorial-binding'
+import { StagingWorkflowError } from './errors'
 import type { EditorialDraft } from './types'
 
 export async function saveEditorialDraft(drugKey: string, sectionType: string, contentIndonesian: string, sourceLabelId: string, actorId: string) {
@@ -149,17 +150,64 @@ export async function publishApprovedMonograph(drugKey: string, actorId: string)
   return rows[0]
 }
 
+export { StagingWorkflowError, mapStagingWorkflowError } from './errors'
+
 export async function publishApprovedSection(draftId: string, actorId: string) {
-  const binding = await queryNeon<{ bound: boolean }>(`
-    select source_label_id is not null and cardinality(source_section_types) > 0 as bound
-    from public.monograph_editorial_drafts
-    where id = $1::uuid and status = 'pharmacist_approved'
+  const precheck = await queryNeon<{
+    status: string
+    has_reviewer: boolean
+    distinct_reviewer: boolean
+    bound: boolean
+    already_published: boolean
+    identity_status: string
+  }>(`
+    select
+      d.status,
+      (d.reviewed_by is not null and d.reviewed_at is not null) as has_reviewer,
+      (d.reviewed_by is distinct from d.authored_by) as distinct_reviewer,
+      (d.source_label_id is not null and cardinality(d.source_section_types) > 0) as bound,
+      exists (
+        select 1
+        from public.monograph_publication_sections ps
+        where ps.editorial_draft_id = d.id
+           or exists (
+             select 1
+             from public.monograph_publications p
+             where p.id = ps.publication_id
+               and p.drug_key = d.drug_key
+               and ps.section_type = d.section_type
+           )
+      ) as already_published,
+      s.identity_status
+    from public.monograph_editorial_drafts d
+    join public.monograph_staging_drugs s on s.drug_key = d.drug_key
+    where d.id = $1::uuid
+    limit 1
   `, [draftId])
-  if (!binding[0]?.bound) throw new Error('Bagian belum dapat diterbitkan karena belum terikat ke evidence FDA yang telah diverifikasi.')
+
+  const row = precheck[0]
+  if (!row) {
+    throw new StagingWorkflowError('Draf bagian monografi tidak ditemukan di antrean.', 404, `Draft ${draftId} not found`)
+  }
+  if (row.already_published) {
+    throw new StagingWorkflowError('Bagian monografi ini sudah diterbitkan ke halaman publik. Muat ulang halaman antrean untuk melihat status terbaru.', 409, `Draft ${draftId} already published`)
+  }
+  if (row.status !== 'pharmacist_approved' || !row.has_reviewer || !row.distinct_reviewer) {
+    throw new StagingWorkflowError('Bagian ini belum memiliki persetujuan sah dari Apoteker Reviewer yang berbeda dari penulis. Pastikan statusnya sudah disetujui Reviewer.', 422, `Draft ${draftId} status=${row.status}`)
+  }
+  if (!row.bound) {
+    throw new StagingWorkflowError('Bagian belum dapat diterbitkan karena belum terikat ke evidence FDA yang telah diverifikasi. Minta Editor menyimpan ulang bukti sumber lalu ajukan review ulang.', 422, `Draft ${draftId} missing FDA binding`)
+  }
+  if (row.identity_status !== 'validated') {
+    throw new StagingWorkflowError('Konsep obat pada staging belum tervalidasi (identitas/RxNorm). Periksa halaman detail staging obat sebelum menerbitkan.', 422, `Draft ${draftId} identity_status=${row.identity_status}`)
+  }
+
   const rows = await queryNeon<{ drug_id: string; publication_id: string; public_section_id: string; section_type: string }>(
     'select * from public.publish_approved_section($1::uuid, $2::uuid)',
     [draftId, actorId],
   )
-  if (!rows[0]) throw new Error('The approved section could not be published.')
+  if (!rows[0]) {
+    throw new StagingWorkflowError('Bagian belum dapat diterbitkan karena tidak menghasilkan catatan publikasi.', 500, `publish_approved_section returned empty for ${draftId}`)
+  }
   return rows[0]
 }

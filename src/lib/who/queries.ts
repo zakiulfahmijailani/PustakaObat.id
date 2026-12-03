@@ -17,9 +17,13 @@ export interface PublicMonographSummary {
   summary: string | null
   published_at: string | null
   updated_at: string
+  publisher_name: string | null
   reviewer_name: string | null
+  reviewer_slug: string | null
   reviewer_license: string | null
   reviewed_at: string | null
+  published_section_count: number
+  is_complete_core: boolean
 }
 
 export interface PublicMonographSection {
@@ -27,6 +31,9 @@ export interface PublicMonographSection {
   section_type: string
   content: string
   approved_at: string | null
+  approved_by: string | null
+  reviewer_name: string | null
+  reviewer_slug: string | null
 }
 
 export interface PublicMonographSource {
@@ -181,10 +188,16 @@ export async function getPublicLocalDrugBySlug(slug: string) {
         left(indication.content, 320) as summary,
         d.published_at,
         d.updated_at,
-        reviewer.full_name as reviewer_name,
-        coalesce(reviewer.sipa_number, reviewer.professional_license_number) as reviewer_license,
-        latest_review.reviewed_at
+        publisher.full_name as publisher_name,
+        coalesce(pp.display_name, reviewer.full_name) as reviewer_name,
+        pp.slug as reviewer_slug,
+        pp.registration_number as reviewer_license,
+        latest_review.reviewed_at,
+        coalesce(section_stats.published_section_count, 0) as published_section_count,
+        coalesce(section_stats.is_complete_core, false) as is_complete_core
       from public.drugs d
+      left join public.monograph_publications mp on mp.drug_id = d.id
+      left join public.profiles publisher on publisher.id = mp.published_by
       left join lateral (
         select content
         from public.drug_monograph_sections
@@ -199,7 +212,17 @@ export async function getPublicLocalDrugBySlug(slug: string) {
         order by approved_at desc nulls last, updated_at desc
         limit 1
       ) latest_review on true
+      left join lateral (
+        select
+          count(*)::int as published_section_count,
+          count(distinct section_type) filter (
+            where section_type in ('indication', 'dosage', 'side_effects', 'contraindication', 'warnings')
+          ) = 5 as is_complete_core
+        from public.drug_monograph_sections
+        where drug_id = d.id and status = 'published'
+      ) section_stats on true
       left join public.profiles reviewer on reviewer.id = latest_review.approved_by
+      left join public.pharmacist_public_profiles pp on pp.profile_id = latest_review.approved_by and pp.is_published = true
       where d.status = 'published'
         and trim(both '-' from regexp_replace(lower(coalesce(nullif(d.generic_name, ''), d.name)), '[^a-z0-9]+', '-', 'g')) = $1
       limit 1`,
@@ -208,10 +231,19 @@ export async function getPublicLocalDrugBySlug(slug: string) {
     if (!drugs[0]) return null
     const [sections, sources] = await Promise.all([
       queryNeon<PublicMonographSection>(
-        `select id, section_type::text, content, approved_at
-         from public.drug_monograph_sections
-         where drug_id = $1 and status = 'published'
-         order by case section_type::text
+        `select
+           s.id,
+           s.section_type::text,
+           s.content,
+           s.approved_at,
+           s.approved_by,
+           coalesce(pp.display_name, reviewer.full_name) as reviewer_name,
+           pp.slug as reviewer_slug
+         from public.drug_monograph_sections s
+         left join public.profiles reviewer on reviewer.id = s.approved_by
+         left join public.pharmacist_public_profiles pp on pp.profile_id = s.approved_by and pp.is_published = true
+         where s.drug_id = $1 and s.status = 'published'
+         order by case s.section_type::text
            when 'indication' then 1
            when 'dosage' then 2
            when 'contraindication' then 3
@@ -226,7 +258,7 @@ export async function getPublicLocalDrugBySlug(slug: string) {
            when 'pharmacokinetics' then 11
            when 'how_supplied' then 12
            when 'storage' then 13
-           else 99 end, created_at`,
+           else 99 end, s.created_at`,
         [drugs[0].id],
       ),
       queryNeon<PublicMonographSource>(
@@ -270,10 +302,16 @@ export async function getPublicLocalDrugs(searchQuery?: string) {
         left(indication.content, 320) as summary,
         d.published_at,
         d.updated_at,
-        reviewer.full_name as reviewer_name,
-        coalesce(reviewer.sipa_number, reviewer.professional_license_number) as reviewer_license,
-        latest_review.reviewed_at
+        publisher.full_name as publisher_name,
+        coalesce(pp.display_name, reviewer.full_name) as reviewer_name,
+        pp.slug as reviewer_slug,
+        pp.registration_number as reviewer_license,
+        latest_review.reviewed_at,
+        coalesce(section_stats.published_section_count, 0) as published_section_count,
+        coalesce(section_stats.is_complete_core, false) as is_complete_core
       from public.drugs d
+      left join public.monograph_publications mp on mp.drug_id = d.id
+      left join public.profiles publisher on publisher.id = mp.published_by
       left join lateral (
         select content
         from public.drug_monograph_sections
@@ -288,7 +326,17 @@ export async function getPublicLocalDrugs(searchQuery?: string) {
         order by approved_at desc nulls last, updated_at desc
         limit 1
       ) latest_review on true
+      left join lateral (
+        select
+          count(*)::int as published_section_count,
+          count(distinct section_type) filter (
+            where section_type in ('indication', 'dosage', 'side_effects', 'contraindication', 'warnings')
+          ) = 5 as is_complete_core
+        from public.drug_monograph_sections
+        where drug_id = d.id and status = 'published'
+      ) section_stats on true
       left join public.profiles reviewer on reviewer.id = latest_review.approved_by
+      left join public.pharmacist_public_profiles pp on pp.profile_id = latest_review.approved_by and pp.is_published = true
       where d.status = 'published' ${searchCondition}
       order by display_name asc
       limit 100`,
