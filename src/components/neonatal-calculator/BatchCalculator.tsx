@@ -216,7 +216,7 @@ export function BatchCalculator({ onPrintReport }: { onPrintReport?: () => void 
               <div>
                 <h2 className="text-xl font-semibold text-text">Evaluasi Batch (Banyak Pasien)</h2>
                 <p className="mt-1 text-sm leading-relaxed text-text-muted">
-                  Alur kerja: (1) unduh Template Excel; (2) isi satu baris per pasien; (3) unggah dan unduh hasil Excel 6 sheet serta PDF ringkasan. Baris CONTOH diabaikan otomatis.
+                  Alur kerja: (1) unduh Template Excel; (2) isi satu baris per pasien pada sheet Data Pasien; (3) unggah berkas dan unduh hasil Excel serta PDF ringkasan. Baris CONTOH diabaikan otomatis.
                 </p>
               </div>
             </div>
@@ -349,7 +349,7 @@ export function BatchCalculator({ onPrintReport }: { onPrintReport?: () => void 
                 <FileSpreadsheet className="mx-auto text-text-muted" />
                 <h2 className="mt-3 text-xl font-semibold text-text">Belum ada berkas diproses</h2>
                 <p className="mt-2 max-w-md text-sm text-text-muted">
-                  Unduh template, isi satu baris per pasien pada sheet Data Pasien, lalu unggah kembali untuk memperoleh hasil 45 kolom, ringkasan, statistik, dan interpretasi.
+                  Unggah berkas Excel (.xlsx) atau CSV yang sudah diisi pada panel di samping untuk melihat ringkasan kesesuaian, analisis statistik, interpretasi, dan daftar peringatan.
                 </p>
               </div>
             </div>
@@ -663,9 +663,9 @@ export function BatchCalculator({ onPrintReport }: { onPrintReport?: () => void 
               {/* 5. Pratinjau Hasil per Pasien (45 columns expandable) */}
               <div className={`${viewTab === "patients" ? "block" : "hidden"} min-w-0 overflow-hidden rounded-2xl border border-border bg-surface print-hide`}>
                 <div className="border-b border-border px-4 py-3">
-                  <h3 className="font-semibold text-text">Pratinjau Hasil per Pasien (45 kolom)</h3>
+                  <h3 className="font-semibold text-text">Pratinjau Hasil per Pasien</h3>
                   <p className="text-xs text-text-muted">
-                    Menampilkan {filteredRecords.length} dari {result.processedCount} pasien yang diproses. Berkas Excel memuat 45 kolom lengkap.
+                    Menampilkan {filteredRecords.length} dari {result.processedCount} pasien yang diproses. Rincian lengkap seluruh rujukan tersedia pada berkas Excel.
                   </p>
                 </div>
                 <div className="grid gap-3 border-b border-border bg-surface-2/40 p-4 md:grid-cols-[1fr_auto_auto]">
@@ -746,7 +746,7 @@ export function BatchCalculator({ onPrintReport }: { onPrintReport?: () => void 
                                   onClick={() => setExpandedRow(open ? null : rec.sourceRow)}
                                   className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
                                 >
-                                  Detail 45 kolom
+                                  Rincian lengkap
                                   <ChevronDown size={14} className={open ? "rotate-180" : ""} />
                                 </button>
                               </td>

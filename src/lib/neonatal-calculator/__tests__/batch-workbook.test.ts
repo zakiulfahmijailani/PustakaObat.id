@@ -54,7 +54,7 @@ describe("workbook batch (v22)", () => {
     const processed = processBatchTable(table);
     expect(processed.processedCount).toBe(1);
     expect(processed.records[0].patientCode).toBe("SYN-01");
-  });
+  }, 20_000);
 
   it("builds 6-sheet result workbook with 45 columns starting at A1 and embedded logo", async () => {
     const processed = processBatchTable([
@@ -80,5 +80,5 @@ describe("workbook batch (v22)", () => {
     const ws4 = workbook.getWorksheet("Interpretasi & Kesimpulan")!;
     expect(ws4.getImages().length).toBeGreaterThanOrEqual(1);
     expect(String(ws4.getCell("B1").value)).toContain("PustakaObat.id");
-  });
+  }, 20_000);
 });

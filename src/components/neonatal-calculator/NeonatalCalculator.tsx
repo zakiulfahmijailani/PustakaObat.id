@@ -77,6 +77,22 @@ type EvaluationHistoryEntry = {
   >;
 };
 
+function formatValidationMessages(issues: readonly { message: string }[]): string {
+  const hasCombinedMissing = issues.some((i) => i.message.startsWith("Isian berikut wajib diisi:"));
+  const seen = new Set<string>();
+  const filtered: string[] = [];
+  for (const issue of issues) {
+    if (hasCombinedMissing && !issue.message.startsWith("Isian berikut wajib diisi:") && issue.message.endsWith(" wajib diisi.")) {
+      continue;
+    }
+    if (!seen.has(issue.message)) {
+      seen.add(issue.message);
+      filtered.push(issue.message);
+    }
+  }
+  return filtered.join(" ");
+}
+
 function createInitialPatientForm(patientNumber: number): PatientFormRaw {
   return {
     patientLabel: `Pasien ${patientNumber}`,
@@ -222,7 +238,7 @@ function PatientFormFields({
       <div>
         <h2 className="text-base font-semibold text-text">Data Pasien</h2>
         <p className="text-xs text-text-muted">
-          -- demi kerahasiaan, isi kode pasien tanpa nama atau nomor rekam medis.
+          Demi kerahasiaan, isi kode pasien tanpa nama atau nomor rekam medis.
         </p>
       </div>
 
@@ -271,7 +287,7 @@ function PatientFormFields({
       <div className="grid gap-3 sm:grid-cols-2">
         <TextInputField
           id={`${prefix}-ga`}
-          label="Usia gestasi saat lahir -- minggu"
+          label="Usia gestasi saat lahir (minggu)"
           placeholder="wajib, minggu lengkap, mis. 32"
           required
           inputMode="numeric"
@@ -281,7 +297,7 @@ function PatientFormFields({
         />
         <TextInputField
           id={`${prefix}-ga-days`}
-          label="Usia gestasi saat lahir -- tambahan hari"
+          label="Usia gestasi saat lahir (tambahan hari)"
           placeholder="opsional, 0-6, mis. 4 (kosong = 0)"
           inputMode="numeric"
           value={form.gestationalAgeDays}
@@ -362,7 +378,7 @@ function PatientFormFields({
             onChange={(e) => onUpdate((c) => ({ ...c, therapeuticHypothermia: e.target.checked }))}
           />
           <span>
-            Hipotermia terapeutik (pada ensefalopati hipoksik-iskemik) -- mengubah interval ANMF gentamisin &amp; amikasin; menambah catatan pemantauan vankomisin (rujukan lain tidak mengatur)
+            Hipotermia terapeutik (pada ensefalopati hipoksik-iskemik)
           </span>
         </label>
 
@@ -375,7 +391,7 @@ function PatientFormFields({
             onChange={(e) => onUpdate((c) => ({ ...c, coxInhibitorTherapy: e.target.checked }))}
           />
           <span>
-            Sedang mendapat indometasin / ibuprofen (penghambat siklooksigenase) -- memperpanjang interval ANMF gentamisin &amp; amikasin 12 jam (rujukan lain tidak mengatur)
+            Sedang mendapat indometasin / ibuprofen (penghambat siklooksigenase)
           </span>
         </label>
 
@@ -395,7 +411,7 @@ function PatientFormFields({
             }
           />
           <span>
-            Khusus vankomisin: dugaan sepsis berat (termasuk Staphylococcus aureus resisten metisilin), infeksi tulang, meningitis, atau endokarditis -- hanya menambah catatan dosis muatan ANMF, tidak mengubah angka
+            Khusus vankomisin: dugaan sepsis berat (termasuk Staphylococcus aureus resisten metisilin), infeksi tulang, meningitis, atau endokarditis
           </span>
         </label>
       </div>
@@ -612,7 +628,7 @@ function RecommendationTableAndNotes({
         </div>
       )}
 
-      <div className="border-t border-border pt-2 text-xs text-text-muted">
+      <div className="border-t border-border pt-2 text-xs text-text-muted print-hide">
         <p>{CLINICAL_DISCLAIMER}</p>
         <p className="mt-1">Versi aturan {result.calculatorRuleVersion}</p>
       </div>
@@ -685,7 +701,7 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
     const validated = validatePatientFormRaw(recForm);
     if (!validated.success) {
       setRecErrorFields(new Set(validated.issues.map((i) => i.field)));
-      setRecErrorMsg(validated.issues.map((i) => i.message).join(" "));
+      setRecErrorMsg(formatValidationMessages(validated.issues));
       setRecResult(null);
       return null;
     }
@@ -751,7 +767,7 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
     const validated = validatePatientFormRaw(recForm);
     if (!validated.success) {
       setRecErrorFields(new Set(validated.issues.map((i) => i.field)));
-      setRecErrorMsg(validated.issues.map((i) => i.message).join(" "));
+      setRecErrorMsg(formatValidationMessages(validated.issues));
       return;
     }
     setRecErrorFields(new Set());
@@ -771,11 +787,11 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
       const msgs: string[] = [];
       if (!vPatient.success) {
         vPatient.issues.forEach((i) => fields.add(i.field));
-        msgs.push(vPatient.issues.map((i) => i.message).join(" "));
+        msgs.push(formatValidationMessages(vPatient.issues));
       }
       if (!vEval.success) {
         vEval.issues.forEach((i) => fields.add(i.field));
-        msgs.push(vEval.issues.map((i) => i.message).join(" "));
+        msgs.push(formatValidationMessages(vEval.issues));
       }
       setEvalErrorFields(fields);
       setEvalErrorMsg(msgs.join("\n"));
@@ -857,11 +873,11 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
       const msgs: string[] = [];
       if (!vPatient.success) {
         vPatient.issues.forEach((i) => fields.add(i.field));
-        msgs.push(vPatient.issues.map((i) => i.message).join(" "));
+        msgs.push(formatValidationMessages(vPatient.issues));
       }
       if (!vEval.success) {
         vEval.issues.forEach((i) => fields.add(i.field));
-        msgs.push(vEval.issues.map((i) => i.message).join(" "));
+        msgs.push(formatValidationMessages(vEval.issues));
       }
       setEvalErrorFields(fields);
       setEvalErrorMsg(msgs.join("\n"));
@@ -1057,7 +1073,7 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
                   <FileWarning className="mx-auto text-text-muted" aria-hidden="true" />
                   <h2 className="mt-3 text-lg font-semibold text-text">Belum ada hasil rekomendasi</h2>
                   <p className="mt-2 max-w-md text-sm text-text-muted">
-                    Semua kolom kosong sejak awal. Isi data pasien wajib lalu klik Hitung Rekomendasi Dosis. Angka desimal boleh memakai koma atau titik.
+                    Isi data pasien wajib lalu klik Hitung Rekomendasi Dosis. Angka desimal dapat memakai koma atau titik.
                   </p>
                 </div>
               </div>
@@ -1223,7 +1239,7 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
                 />
                 <TextInputField
                   id="eval-actual-interval"
-                  label="Frekuensi aktual -- diberikan setiap ... jam"
+                  label="Frekuensi aktual (diberikan setiap ... jam)"
                   placeholder="wajib, mis. 24 (sekali sehari) atau 36"
                   required
                   inputMode="numeric"
@@ -1262,13 +1278,13 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
                 <span>Saya punya hasil hitung manual sebagai pembanding (opsional)</span>
               </label>
               <p className="text-xs text-text-muted">
-                Bila hasil hitungan satu nilai, isi batas bawah = batas atas (begitu pula frekuensi). Bila tidak dicentang, kolom Hitung Manual tidak ditampilkan.
+                Bila hasil hitungan satu nilai, isi batas bawah = batas atas (begitu pula frekuensi).
               </p>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <TextInputField
                   id="eval-manual-dose-min"
-                  label="Dosis manual per pemberian -- batas bawah (mg)"
+                  label="Dosis manual per pemberian (batas bawah, mg)"
                   placeholder="mis. 8,6"
                   disabled={!evalInputForm.hasManual}
                   value={evalInputForm.manualDoseMinMg}
@@ -1277,7 +1293,7 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
                 />
                 <TextInputField
                   id="eval-manual-dose-max"
-                  label="Dosis manual per pemberian -- batas atas (mg)"
+                  label="Dosis manual per pemberian (batas atas, mg)"
                   placeholder="mis. 12,9"
                   disabled={!evalInputForm.hasManual}
                   value={evalInputForm.manualDoseMaxMg}
@@ -1286,7 +1302,7 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
                 />
                 <TextInputField
                   id="eval-manual-freq-min"
-                  label="Frekuensi manual -- paling sering: setiap ... jam"
+                  label="Frekuensi manual paling sering (setiap ... jam)"
                   placeholder="mis. 24"
                   inputMode="numeric"
                   disabled={!evalInputForm.hasManual}
@@ -1298,7 +1314,7 @@ export function NeonatalCalculator({ initialMode = "recommendation" }: { initial
                 />
                 <TextInputField
                   id="eval-manual-freq-max"
-                  label="Frekuensi manual -- paling jarang: setiap ... jam"
+                  label="Frekuensi manual paling jarang (setiap ... jam)"
                   placeholder="mis. 48"
                   inputMode="numeric"
                   disabled={!evalInputForm.hasManual}

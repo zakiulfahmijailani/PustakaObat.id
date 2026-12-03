@@ -188,7 +188,7 @@ export const CLINICAL_DISCLAIMER =
 export const PDF_CLINICAL_DISCLAIMER =
   "Laporan ini dibuat oleh alat bantu keputusan klinis (clinical decision support) dan " +
   "BUKAN pengganti penilaian apoteker klinis/DPJP. Gentamisin, Amikasin, dan Vankomisin adalah antibiotik " +
-  "indeks terapi sempit -- selalu verifikasi ulang dengan pedoman rumah sakit dan formularium terbaru, data laboratorium (fungsi " +
+  "indeks terapi sempit; selalu verifikasi ulang dengan pedoman rumah sakit dan formularium terbaru, data laboratorium (fungsi " +
   "ginjal, kadar obat), dan pemantauan kadar obat. Alat ini belum divalidasi secara klinis/regulatori.";
 
 export const REASONABLENESS_LIMITS_NOTE =

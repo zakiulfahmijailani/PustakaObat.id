@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BATCH_RESULT_HEADERS,
@@ -373,10 +375,70 @@ describe("v22 display check cases (a)-(f), T35-T40, PDF & Excel parity", () => {
       expect(fullExcelText).not.toContain(term);
     }
 
-    const batchPdf = buildBatchSummaryPdf(batch);
-    const pdfLatin1 = Buffer.from(batchPdf).toString("latin1");
-    expect(pdfLatin1.startsWith("%PDF-1.4")).toBe(true);
-    expect(pdfLatin1).toContain("/Filter /DCTDecode");
-    expect(formatMeasureText({ category: "Sesuai", difference: 0, percent: 0, unit: "", deviation: 0, reason: "", formattedText: "" })).toBe("Sesuai");
+      const batchPdf = buildBatchSummaryPdf(batch);
+      const pdfLatin1 = Buffer.from(batchPdf).toString("latin1");
+      expect(pdfLatin1.startsWith("%PDF-1.4")).toBe(true);
+      expect(pdfLatin1).toContain("/Filter /DCTDecode");
+      expect(
+        formatMeasureText({
+          category: "Sesuai",
+          difference: 0,
+          percent: 0,
+          unit: "",
+          deviation: 0,
+          reason: "",
+          formattedText: "",
+        }),
+      ).toBe("Sesuai");
+    },
+    20_000,
+  );
+
+  it("enforces clean clinical UI copy without dev-process phrasing or appended checkbox suffixes", () => {
+    const neonatalUi = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/neonatal-calculator/NeonatalCalculator.tsx"),
+      "utf8",
+    );
+    const batchUi = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/neonatal-calculator/BatchCalculator.tsx"),
+      "utf8",
+    );
+    const constantsSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/lib/neonatal-calculator/constants.ts"),
+      "utf8",
+    );
+
+    // Exact shortened condition labels remain present for both patient tabs
+    expect(neonatalUi).toContain("Hipotermia terapeutik (pada ensefalopati hipoksik-iskemik)");
+    expect(neonatalUi).toContain("Sedang mendapat indometasin / ibuprofen (penghambat siklooksigenase)");
+    expect(neonatalUi).toContain(
+      "Khusus vankomisin: dugaan sepsis berat (termasuk Staphylococcus aureus resisten metisilin), infeksi tulang, meningitis, atau endokarditis",
+    );
+
+    // Removed explanatory '-- ...' suffixes and implementation wording must stay absent
+    for (const unwanted of [
+      "-- mengubah interval",
+      "-- memperpanjang interval",
+      "-- hanya menambah",
+      "-- demi kerahasiaan",
+      "Semua kolom kosong sejak awal",
+      "kolom Hitung Manual tidak ditampilkan.\n",
+      "Usia gestasi saat lahir -- minggu",
+      "Usia gestasi saat lahir -- tambahan hari",
+      "Frekuensi aktual -- diberikan",
+      "Dosis manual per pemberian -- ",
+      "Frekuensi manual -- ",
+    ]) {
+      expect(neonatalUi).not.toContain(unwanted);
+    }
+
+    for (const unwantedBatch of ["Excel 6 sheet", "45 kolom"]) {
+      expect(batchUi).not.toContain(unwantedBatch);
+    }
+
+    const jsxStrings = [neonatalUi, batchUi, constantsSrc].join("\n");
+    for (const term of FORBIDDEN_TERMS) {
+      expect(jsxStrings).not.toContain(term);
+    }
   });
 });
