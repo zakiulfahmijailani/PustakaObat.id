@@ -32,6 +32,8 @@ export interface AdminProfileRow {
   youtube_url: string | null
   cv_file_name: string | null
   cv_file_size: number | null
+  registration: Record<string,string> | null
+  document_consents: {document:string; version:string; decision:string}[] | null
   terms_version: string | null
   terms_accepted_at: string | null
 }
@@ -75,11 +77,12 @@ export const UserTable = ({ profiles, currentUserId }: { profiles: AdminProfileR
           <div><p className="text-xs font-bold uppercase tracking-wider text-text-muted">Pengalaman kerja</p><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-text">{profile.work_experience || 'Belum diisi'}</p></div>
           <div className="space-y-3 text-sm"><p><strong>Penghargaan:</strong> {profile.awards || '—'}</p><p><strong>Publikasi:</strong> {profile.publications || '—'}</p><div className="flex flex-wrap gap-3">{profile.linkedin_url && <a href={profile.linkedin_url} target="_blank" rel="noreferrer" className="font-bold text-primary">LinkedIn</a>}{profile.instagram_url && <a href={profile.instagram_url} target="_blank" rel="noreferrer" className="font-bold text-primary">Instagram</a>}{profile.youtube_url && <a href={profile.youtube_url} target="_blank" rel="noreferrer" className="font-bold text-primary">YouTube</a>}</div>{profile.cv_file_name && <a href={`/api/admin/reviewer-cv/${profile.id}`} className="inline-flex font-bold text-primary">Unduh CV PDF ({Math.ceil((profile.cv_file_size || 0) / 1024)} KB)</a>}<p className="text-xs text-text-muted">Terms: {profile.terms_version || '—'}{profile.terms_accepted_at ? ` · disetujui ${new Date(profile.terms_accepted_at).toLocaleString('id-ID')}` : ''}</p></div>
         </div>}
-        {profile.role === 'reviewer' && profile.id !== currentUserId && <div className="space-y-3 border-t border-border pt-5">
+        {profile.registration && <details><summary className="cursor-pointer font-bold">Formulir dan bukti persetujuan</summary><dl className="mt-3 grid gap-2">{Object.entries(profile.registration).map(([key,value])=><div key={key}><dt className="font-semibold">{key}</dt><dd>{value}</dd></div>)}</dl>{profile.document_consents?.map(d=><p key={d.document}>{d.document} · {d.version} · {d.decision}</p>)}</details>}
+        {(profile.role === 'reviewer' || (profile.role === 'editor' && profile.registration)) && profile.id !== currentUserId && <div className="space-y-3 border-t border-border pt-5">
           <Textarea placeholder="Catatan admin (wajib untuk tolak, revisi, atau penangguhan)" value={notes[profile.id] || ''} onChange={(event) => setNotes((current) => ({ ...current, [profile.id]: event.target.value }))} />
           <div className="flex flex-wrap gap-2">
             {pending && <Button size="sm" onClick={() => performAction(profile.id, 'approve')} disabled={busy}>{loading === `${profile.id}:approve` ? <Loader2 className="animate-spin" size={15} /> : <CheckCircle2 size={15} />}Setujui</Button>}
-            {pending && <Button size="sm" variant="outline" onClick={() => performAction(profile.id, 'needs_revision')} disabled={busy}><RotateCcw size={15} />Minta revisi</Button>}
+            {pending && profile.role === 'reviewer' && <Button size="sm" variant="outline" onClick={() => performAction(profile.id, 'needs_revision')} disabled={busy}><RotateCcw size={15} />Minta revisi</Button>}
             {pending && <Button size="sm" variant="destructive" onClick={() => performAction(profile.id, 'reject')} disabled={busy}><XCircle size={15} />Tolak</Button>}
             {profile.account_status === 'active' && <Button size="sm" variant="destructive" onClick={() => performAction(profile.id, 'suspend')} disabled={busy}><PauseCircle size={15} />Tangguhkan</Button>}
             {['suspended', 'rejected'].includes(profile.account_status) && <Button size="sm" onClick={() => performAction(profile.id, 'reactivate')} disabled={busy}><CheckCircle2 size={15} />Aktifkan kembali</Button>}

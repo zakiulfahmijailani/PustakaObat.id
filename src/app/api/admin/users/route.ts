@@ -44,8 +44,12 @@ export async function POST(request: Request) {
           approved_by = CASE WHEN $2 = 'active' THEN $3 ELSE approved_by END,
           approved_at = CASE WHEN $2 = 'active' THEN now() ELSE approved_at END,
           rejected_reason = CASE WHEN $2 IN ('rejected', 'suspended') THEN NULLIF($4, '') ELSE NULL END
-      WHERE id = $1 AND role::text = 'reviewer'
+      WHERE id = $1 AND (role::text = 'reviewer' or (role::text = 'editor' and $6 <> 'needs_revision' and exists(select 1 from public.contributor_registrations r where r.profile_id=profiles.id and r.role='editor')))
       RETURNING id, account_status, is_active
+    ), public_profile AS (
+      update public.pharmacist_public_profiles pp set is_published=(u.is_active and r.profile_withdrawn_at is null and (r.answers->>'profilePermission'='publish' or r.profile_approved_at is not null))
+      from updated_profile u join public.contributor_registrations r on r.profile_id=u.id
+      where pp.profile_id=u.id and r.role='reviewer'
     ), updated_application AS (
       UPDATE public.reviewer_applications
       SET application_status = COALESCE($5, application_status),
@@ -57,7 +61,7 @@ export async function POST(request: Request) {
       RETURNING id
     ), audit AS (
       INSERT INTO public.audit_logs (user_id, action, resource_type, resource_id, metadata, ip_address)
-      SELECT $3, 'REVIEWER_ACCOUNT_' || upper($6), 'profile', id,
+      SELECT $3, 'CONTRIBUTOR_ACCOUNT_' || upper($6), 'profile', id,
         jsonb_build_object('account_status', account_status, 'note', NULLIF($4, '')), $7
       FROM updated_profile
     )

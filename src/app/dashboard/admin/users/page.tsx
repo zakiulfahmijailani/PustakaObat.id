@@ -36,8 +36,9 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
       application.work_experience, application.awards, application.publications,
       application.linkedin_url, application.instagram_url, application.youtube_url,
       application.cv_file_name, application.cv_file_size,
-      application.terms_version, application.terms_accepted_at
+      application.terms_version, application.terms_accepted_at, reg.answers as registration, reg.consents as document_consents
     FROM public.profiles p
+    LEFT JOIN public.contributor_registrations reg ON reg.profile_id=p.id
     LEFT JOIN LATERAL (
       SELECT application_status, review_note, submitted_at, work_experience, awards, publications,
         linkedin_url, instagram_url, youtube_url, cv_file_name, cv_file_size,
@@ -64,10 +65,11 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
 
   return <div className="space-y-10">
     <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-      <div><Badge variant="destructive" className="mb-4">Admin · Access Control</Badge><h1 className="text-4xl font-serif text-text">Pengguna & pengajuan reviewer</h1><p className="mt-2 text-text-muted">Admin dibuat secara internal; pendaftaran publik hanya untuk Apoteker Reviewer.</p></div>
+      <div><Badge variant="destructive" className="mb-4">Admin · Access Control</Badge><h1 className="text-4xl font-serif text-text">Pengguna dan pengajuan kontributor</h1><p className="mt-2 text-text-muted">Periksa data pendaftaran dan persetujuan sesuai peran sebelum mengaktifkan akun.</p></div>
       <div className="flex items-center gap-4"><div className="text-right"><p className="text-xs uppercase tracking-widest text-text-muted">Menunggu review</p><p className="text-3xl font-bold text-error">{pendingCount}</p></div><BadgeCheck className="text-primary" size={34} /></div>
     </div>
 
+    <Link href="/admin/users/privasi" className="text-primary underline">Kelola pemberitahuan privasi kontributor</Link>
     <Card className="border-none bg-surface-2/40 rounded-3xl"><CardContent className="p-6 space-y-5">
       <form className="relative"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-text-muted" size={18} /><input name="q" defaultValue={q} placeholder="Cari nama, email, atau institusi" className="w-full rounded-xl border border-border bg-surface py-3 pl-12 pr-4 outline-none focus:border-primary" /><input type="hidden" name="role" value={role} /><input type="hidden" name="status" value={status} /></form>
       <div className="flex flex-wrap gap-2">{roleOptions.map(([value, label]) => <Link key={value} href={hrefFor({ role: value })} className={`rounded-full border px-4 py-2 text-xs font-bold uppercase tracking-wider ${role === value ? 'bg-primary text-white border-primary' : 'border-border text-text-muted'}`}>{label}</Link>)}</div>

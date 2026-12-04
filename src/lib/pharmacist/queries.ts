@@ -25,6 +25,8 @@ export interface PublicPharmacistProfile {
   photo_credit: string | null
   photo_credit_url: string | null
   professional_links: PharmacistProfessionalLink[]
+  expertise: string | null
+  public_disclosure: string | null
   registration_number: string | null
 }
 
@@ -58,7 +60,7 @@ export async function getPublicPharmacistProfileBySlug(slug: string) {
          photo_credit,
          photo_credit_url,
          professional_links,
-         registration_number
+         expertise, public_disclosure, allow_attribution, registration_number
        from public.pharmacist_public_profiles
        where slug = $1 and is_published = true
        limit 1`,
@@ -80,6 +82,7 @@ export async function getPublicPharmacistProfileBySlug(slug: string) {
        where d.status = 'published'
          and s.status = 'published'
          and s.approved_by = $1::uuid
+         and exists(select 1 from public.pharmacist_public_profiles pp where pp.profile_id=s.approved_by and pp.is_published and pp.allow_attribution)
        group by d.id, d.generic_name, d.name
        order by max(s.approved_at) desc nulls last, display_name asc`,
       [profile.profile_id],

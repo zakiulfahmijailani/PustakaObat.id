@@ -73,13 +73,20 @@ async function readJsonGzipObject(key) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-async function loadTranslations(hashes, prefixLength) {
+async function loadTranslations(hashes, prefixLength, objectPrefix) {
   const prefixes = [...new Set([...hashes].map((hash) => hash.slice(0, prefixLength)))];
   const maps = await runPool(prefixes, Math.min(8, concurrency * 2), async (prefix) => {
     const translations = [];
     const filePath = path.join(overlayDir, `${prefix}.jsonl.gz`);
-    if (!existsSync(filePath)) return translations;
-    const lines = createInterface({ input: createReadStream(filePath).pipe(createGunzip()), crlfDelay: Infinity });
+    let stream;
+    if (args.overlay === "object-storage") {
+      const response = await objectClient.send(new GetObjectCommand({Bucket: bucket, Key: objectPrefix + "/" + prefix + ".jsonl.gz"}));
+      stream = response.Body;
+    } else {
+      if (!existsSync(filePath)) return translations;
+      stream = createReadStream(filePath);
+    }
+    const lines = createInterface({ input: stream.pipe(createGunzip()), crlfDelay: Infinity });
     for await (const line of lines) {
       if (!line) continue;
       const record = JSON.parse(line);
@@ -170,7 +177,7 @@ async function saveResults(results, overlay) {
 await client.connect();
 try {
   const overlay = (await client.query(`
-    select import_id::text, manifest_sha256, prefix_length
+    select import_id::text, manifest_sha256, prefix_length, object_prefix
     from public.pb_fl32_translation_imports
     where status='verified' and editorial_status='ai_translated'
       and public_status='hidden' and publication_eligible=false
@@ -226,7 +233,7 @@ try {
     const hashes = new Set(sources.flatMap(({ sections }) => sections
       .map((section) => section.source_text_sha256)
       .filter((hash) => /^[a-f0-9]{64}$/.test(hash || ""))));
-    const translations = await loadTranslations(hashes, overlay.prefix_length);
+    const translations = await loadTranslations(hashes, overlay.prefix_length, overlay.object_prefix);
     const built = sources.map(({ label, sections }) => buildBilingualObject(label, sections, translations, overlay));
     const results = await runPool(built, concurrency, uploadBuiltObject);
     await saveResults(results, overlay);

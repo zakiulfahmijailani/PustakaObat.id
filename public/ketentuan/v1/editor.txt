@@ -1,0 +1,27 @@
+PO-GOV-02
+
+Editor Agreement v1.0
+
+Lampiran khusus peran terhadap PO-GOV-01 • draf untuk pengesahan.
+
+1. Peran dan batas kewenangan
+
+Editor menata bahasa, struktur, keterbacaan, format dan sitasi draf. Editor bukan pemberi persetujuan klinis atau penerbit. Mahasiswa bekerja di bawah supervisi; tidak memberikan nasihat pengobatan individual.
+
+2. Prosedur wajib
+
+Baca Protap Editor PO-ED-01 v2.0 dan Panduan Gaya. Pilih obat, formulasi, bagian dan label pembanding yang benar; gunakan terjemahan awal bila tersedia. Jika memakai AI, gunakan protap, verifikasi terhadap sumber Inggris, lalu salin Markdown mentah tanpa pagar kode ke Draf Bahasa Indonesia. Hapus nomor seksi internal FDA yang tidak berlaku, bukan data klinis.
+
+3. Pemeriksaan sebelum pengajuan
+
+Periksa angka, dosis, satuan, populasi, kontraindikasi, interaksi, peringatan, sitasi dan hak penggunaan. Tabel dan format harus utuh pada pratinjau dan setelah simpan/buka kembali. Catat ketidakpastian untuk reviewer; jangan menebak. Kirim hanya draf yang selesai. Submitted berarti menunggu review, bukan disetujui.
+
+4. Revisi dan atribusi
+
+Tanggapi catatan reviewer dengan sumber yang dapat ditelusuri. Jangan mengambil atau mengubah draf terkunci. Identitas editor dicatat internal; atribusi publik bila ada sesuai kebijakan dan persetujuan terpisah. Laporkan kesalahan dan konflik kepentingan kepada admin.
+
+Pernyataan persetujuan elektronik
+
+“Saya telah membaca, memahami, dan menyetujui Contributor Terms and Conditions v1.0 dan Editor Agreement v1.0. Saya memahami batas kewenangan, kewajiban verifikasi sumber dan pelaporan kesalahan. Saya dapat menolak atau mengundurkan diri sesuai prosedur.”
+
+Pilihan: Setuju / Tidak setuju. Simpan versi dokumen, keputusan, akun, peran dan waktu server; jangan meminta persetujuan melalui kotak yang dicentang otomatis.

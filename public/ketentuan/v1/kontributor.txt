@@ -1,0 +1,53 @@
+PO-GOV-01 | 1/2
+
+Contributor Terms and Conditions v1.0
+
+Ketentuan umum bagi semua Editor dan Reviewer • draf untuk pengesahan.
+
+1. Tujuan dan kedudukan
+
+PustakaObat.id merupakan media edukasi informasi obat, bukan layanan diagnosis, peresepan atau konsultasi individual. Kontributor berpartisipasi sesuai peran yang disetujui pengelola. Kontribusi bersifat sukarela kecuali ada perjanjian penugasan atau remunerasi terpisah. Mahasiswa dapat menolak kontribusi tanpa penalti akademik; alternatif pembelajaran disediakan.
+
+2. Identitas dan akses
+
+Berikan identitas dan kualifikasi yang benar. Gunakan akun sendiri; jangan membagikan kata sandi, mengakses akun orang lain atau mengambil pekerjaan yang sudah dialokasikan. Laporkan penyalahgunaan akses kepada admin. Aktivasi dilakukan setelah persetujuan dan verifikasi sesuai peran.
+
+3. Integritas ilmiah
+
+Ikuti panduan gaya, protap, dan standar ilmiah. Jangan memalsukan data, sitasi, identitas, hasil review atau status persetujuan. Pertahankan angka, satuan, konteks, populasi, batasan dan peringatan klinis. Eskalasikan ketidakpastian; jangan menerbitkan informasi yang belum disetujui.
+
+4. AI dan sumber
+
+AI hanya alat bantu; verifikasi setiap hasil terhadap sumber asli. Dilarang mengunggah data pasien, kredensial, atau materi rahasia ke layanan AI. Periksa hak penggunaan dan hak pengolahan AI untuk materi sumber; akses gratis bukan izin reproduksi. Catat sumber, versi, lisensi dan atribusi; jangan mengarang referensi. Hentikan pekerjaan jika hak penggunaan belum jelas.
+
+5. Hak atas kontribusi
+
+Untuk kontribusi yang secara sah dapat dilisensikan, kontributor memberikan kepada pengelola lisensi non-eksklusif, tanpa royalti, untuk menyimpan, meninjau, menyunting, memperbarui, menerjemahkan, menampilkan dan mendistribusikan kontribusi melalui PustakaObat.id untuk tujuan edukasi. Hak moral dan atribusi yang berlaku tetap dihormati; lisensi tidak mencakup hak pihak ketiga yang tidak dimiliki kontributor. Penggunaan komersial di luar tujuan ini memerlukan kesepakatan tersendiri. Kontributor dapat berhenti; versi sah yang sudah diterbitkan dapat dipertahankan untuk kesinambungan edukasi dengan mekanisme koreksi dan pengaturan atribusi yang sesuai hukum.
+
+PO-GOV-01 | 2/2
+
+Contributor Terms and Conditions
+
+Lanjutan ketentuan umum; dibaca sebagai satu dokumen utuh.
+
+6. Konflik kepentingan
+
+Ungkap hubungan finansial atau nonfinansial yang relevan, termasuk hubungan industri, sponsor atau kepentingan pribadi. Dilarang melakukan promosi terselubung atau memengaruhi keputusan review. Jika konflik mengganggu independensi, laporkan dan minta pengalihan tugas.
+
+7. Kerahasiaan dan data
+
+Gunakan data internal hanya untuk tugas. Jangan membagikan draf, informasi akun, bukti kredensial, atau catatan review tanpa izin. Data registrasi dan log diproses untuk aktivasi, keamanan, audit, komunikasi dan penelusuran kontribusi. Akses dibatasi kepada petugas berwenang. Publikasi foto, profil dan tautan opsional membutuhkan pilihan izin terpisah; data kontak internal tidak dipublikasikan. Jangan memasukkan NIK, data pasien atau kata sandi pada formulir.
+
+8. Pemberitahuan privasi
+
+Identitas pengelola, kontak resmi, penyedia sistem, lokasi/pengiriman data bila relevan, dasar pemrosesan, masa simpan, prosedur hak subjek data dan penanganan insiden harus dicantumkan dalam pemberitahuan privasi yang disahkan sebelum registrasi. Data hanya disimpan selama diperlukan untuk tujuan yang sah dan kewajiban hukum. Kontributor dapat meminta akses, koreksi, penghapusan atau penarikan izin publikasi melalui kontak resmi; permintaan diproses sesuai ketentuan hukum dan kebutuhan audit yang sah.
+
+9. Koreksi dan penghentian
+
+Laporkan kesalahan atau risiko keselamatan segera; admin dapat menahan, menarik atau memperbaiki versi dengan jejak audit. Pengelola dapat menangguhkan akses untuk pelanggaran atau risiko dan memberikan kesempatan klarifikasi. Pengunduran diri dapat diajukan melalui pengelola; pekerjaan dialihkan tanpa memalsukan atribusi.
+
+10. Tanggung jawab dan perubahan
+
+Editor, reviewer dan pengelola bertanggung jawab sesuai peran dan hukum; persetujuan ini tidak menghapus kewajiban pengelola atau hak pengguna. Perselisihan diupayakan melalui komunikasi dan penyelesaian sesuai hukum Indonesia. Versi dan waktu persetujuan dicatat; perubahan substantif memerlukan persetujuan ulang. Ketentuan khusus sesuai peran menjadi bagian dari persetujuan ini.
+
+Pengesahan: nama pengelola, kontak, tanggal berlaku dan versi pemberitahuan privasi wajib ditetapkan sebelum dokumen ditampilkan sebagai ketentuan efektif.

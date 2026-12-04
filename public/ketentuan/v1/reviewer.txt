@@ -1,0 +1,31 @@
+PO-GOV-03
+
+Reviewer Agreement v1.0
+
+Lampiran khusus peran terhadap PO-GOV-01 • draf untuk pengesahan.
+
+1. Kualifikasi
+
+Reviewer adalah apoteker yang kredensial, status registrasi profesional dan kompetensi relevannya diverifikasi pengelola. Tolak tugas di luar kompetensi atau jika independensi terganggu.
+
+2. Validasi ilmiah dan klinis
+
+Periksa versi draf tertentu terhadap sumber asli: identitas obat/formulasi, indikasi, regimen, populasi khusus, kontraindikasi, interaksi, efek samping, peringatan, PK, satuan, konteks, keterkinian, sitasi, hak penggunaan dan relevansi Indonesia. Jangan menyetujui draf hanya karena format atau hasil AI tampak baik.
+
+3. Keputusan dan dokumentasi
+
+Setujui hanya bagian yang dapat dipertanggungjawabkan; minta revisi atau tahan bila ada ketidakpastian, konflik sumber, atau risiko keselamatan. Catat alasan, sumber, versi, tanggal dan identitas reviewer aktual. Review ulang perubahan substansi; reviewer bukan admin publikasi.
+
+4. Independensi dan atribusi
+
+Hindari review atas draf sendiri jika memungkinkan; bila tidak tersedia reviewer independen, eskalasikan dan tahan publikasi hingga pengelola menetapkan pemeriksaan yang memadai. Nama hanya ditautkan pada bagian yang benar-benar ditinjau dan disetujui, sesuai izin profil. Jangan mengalihkan tanggung jawab kepada AI atau editor.
+
+5. Pascapublikasi
+
+Laporkan kesalahan segera, bantu penilaian risiko dan koreksi. Jangan mengubah riwayat review. Perbarui deklarasi konflik dan kredensial ketika berubah; hentikan review jika tidak lagi memenuhi syarat.
+
+Pernyataan persetujuan elektronik
+
+“Saya telah membaca, memahami, dan menyetujui Contributor Terms and Conditions v1.0 dan Reviewer Agreement v1.0. Saya memahami batas kewenangan, kewajiban verifikasi sumber dan pelaporan kesalahan. Saya dapat menolak atau mengundurkan diri sesuai prosedur.”
+
+Pilihan: Setuju / Tidak setuju. Simpan versi dokumen, keputusan, akun, peran dan waktu server; jangan meminta persetujuan melalui kotak yang dicentang otomatis.

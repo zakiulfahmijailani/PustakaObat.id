@@ -189,7 +189,7 @@ export async function getPublicLocalDrugBySlug(slug: string) {
         d.published_at,
         d.updated_at,
         publisher.full_name as publisher_name,
-        coalesce(pp.display_name, reviewer.full_name) as reviewer_name,
+        pp.display_name as reviewer_name,
         pp.slug as reviewer_slug,
         pp.registration_number as reviewer_license,
         latest_review.reviewed_at,
@@ -222,7 +222,7 @@ export async function getPublicLocalDrugBySlug(slug: string) {
         where drug_id = d.id and status = 'published'
       ) section_stats on true
       left join public.profiles reviewer on reviewer.id = latest_review.approved_by
-      left join public.pharmacist_public_profiles pp on pp.profile_id = latest_review.approved_by and pp.is_published = true
+      left join public.pharmacist_public_profiles pp on pp.profile_id = latest_review.approved_by and pp.is_published = true and pp.allow_attribution
       where d.status = 'published'
         and trim(both '-' from regexp_replace(lower(coalesce(nullif(d.generic_name, ''), d.name)), '[^a-z0-9]+', '-', 'g')) = $1
       limit 1`,
@@ -237,11 +237,11 @@ export async function getPublicLocalDrugBySlug(slug: string) {
            s.content,
            s.approved_at,
            s.approved_by,
-           coalesce(pp.display_name, reviewer.full_name) as reviewer_name,
+           pp.display_name as reviewer_name,
            pp.slug as reviewer_slug
          from public.drug_monograph_sections s
          left join public.profiles reviewer on reviewer.id = s.approved_by
-         left join public.pharmacist_public_profiles pp on pp.profile_id = s.approved_by and pp.is_published = true
+         left join public.pharmacist_public_profiles pp on pp.profile_id = s.approved_by and pp.is_published = true and pp.allow_attribution
          where s.drug_id = $1 and s.status = 'published'
          order by case s.section_type::text
            when 'indication' then 1
@@ -303,7 +303,7 @@ export async function getPublicLocalDrugs(searchQuery?: string) {
         d.published_at,
         d.updated_at,
         publisher.full_name as publisher_name,
-        coalesce(pp.display_name, reviewer.full_name) as reviewer_name,
+        pp.display_name as reviewer_name,
         pp.slug as reviewer_slug,
         pp.registration_number as reviewer_license,
         latest_review.reviewed_at,
@@ -336,7 +336,7 @@ export async function getPublicLocalDrugs(searchQuery?: string) {
         where drug_id = d.id and status = 'published'
       ) section_stats on true
       left join public.profiles reviewer on reviewer.id = latest_review.approved_by
-      left join public.pharmacist_public_profiles pp on pp.profile_id = latest_review.approved_by and pp.is_published = true
+      left join public.pharmacist_public_profiles pp on pp.profile_id = latest_review.approved_by and pp.is_published = true and pp.allow_attribution
       where d.status = 'published' ${searchCondition}
       order by display_name asc
       limit 100`,

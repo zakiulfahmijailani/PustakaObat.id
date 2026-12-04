@@ -15,6 +15,7 @@ export function LoginForm({ intent = 'reviewer_login' }: { intent?: 'reviewer_lo
         <p className="mt-5 text-center text-xs leading-relaxed text-text-muted">Login tidak membuat akun baru. Akses ruang kerja diberikan oleh administrator.</p>
       </CardContent>
       <CardFooter className="flex justify-center pb-8 pt-0 text-center">
+        {isEditor && <p><Link href="/register" className="text-primary underline">Daftar sebagai Editor</Link></p>}
         {!isEditor && <p className="text-sm text-text-muted">Belum menjadi reviewer? <Link href="/reviewer/register" className="font-semibold text-primary hover:underline">Ajukan pendaftaran</Link></p>}
       </CardFooter>
     </Card>

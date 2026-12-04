@@ -2,6 +2,7 @@ export const AUTH_INTENTS = [
   'reviewer_login',
   'reviewer_register',
   'editor_login',
+  'editor_register',
   'admin_login',
   'super_admin_login',
 ] as const
@@ -20,6 +21,7 @@ export function parseAuthIntent(value: unknown): AuthIntent | null {
 export function getUnlinkedAccountDestination(intent: AuthIntent | null) {
   if (intent === 'reviewer_register') return '/reviewer/register/complete'
   if (intent === 'reviewer_login') return '/reviewer/not-registered'
+  if (intent === 'editor_register') return '/editor/register/complete'
   if (intent === 'editor_login') return '/editor/access-denied'
   if (intent === 'admin_login') return '/admin/access-denied'
   if (intent === 'super_admin_login') return '/super-admin/access-denied'

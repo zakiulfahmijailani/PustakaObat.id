@@ -1,118 +1,69 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
-import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
-import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { Textarea } from '@/components/ui/Textarea'
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card'
-import { CURRENT_TERMS_VERSION } from '@/lib/legal/terms'
+import type { ContributorRole } from '@/lib/auth/contributor'
 
-const optionalPublicUrl = z.union([
-  z.literal(''),
-  z.string().url('Link tidak valid').refine((value) => /^https?:\/\//i.test(value), 'Link harus menggunakan http atau https'),
-]).optional()
-
-const schema = z.object({
-  fullName: z.string().min(3, 'Nama lengkap minimal 3 karakter'),
-  institution: z.string().min(3, 'Nama institusi/apotek minimal 3 karakter'),
-  professionalLicenseNumber: z.string().min(4, 'Nomor identitas profesi wajib diisi'),
-  sipaNumber: z.string().optional(),
-  phone: z.string().optional(),
-  workExperience: z.string().min(20, 'Pengalaman kerja minimal 20 karakter'),
-  awards: z.string().optional(),
-  publications: z.string().optional(),
-  linkedinUrl: optionalPublicUrl,
-  instagramUrl: optionalPublicUrl,
-  youtubeUrl: optionalPublicUrl,
-  termsAccepted: z.literal(true, { error: 'Anda wajib menyetujui Terms & Conditions.' }),
-})
-
-type Values = z.infer<typeof schema>
-
-export function ReviewerOnboardingForm({ name, email }: { name: string; email: string }) {
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState(false)
-  const [cvFile, setCvFile] = useState<File | null>(null)
-  const router = useRouter()
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<Values>({
-    resolver: zodResolver(schema),
-    defaultValues: { fullName: name },
-  })
-
-  const submit = async (values: Values) => {
-    setError(null)
-    if (!cvFile) {
-      setError('CV PDF wajib diunggah.')
-      return
-    }
-    if (cvFile.type !== 'application/pdf' || cvFile.size > 5 * 1024 * 1024) {
-      setError('CV harus berupa PDF dengan ukuran maksimal 5 MB.')
-      return
-    }
-    const body = new FormData()
-    Object.entries(values).forEach(([key, value]) => body.set(key, String(value ?? '')))
-    body.set('termsVersion', CURRENT_TERMS_VERSION)
-    body.set('cv', cvFile)
-    const response = await fetch('/api/auth/reviewer-onboarding', {
-      method: 'POST',
-      body,
-    })
-    const result = await response.json().catch(() => ({}))
-
-    if (!response.ok) {
-      setError(result.error || 'Pendaftaran belum dapat diproses.')
-      return
-    }
-
-    setSuccess(true)
-    router.push(result.redirectTo || '/pending-approval')
-    router.refresh()
+type Policy = { id:string; privacy:{version:string;notice:string} } | null
+function Select({name,label,values,onChange}:{name:string;label:string;values:string[];onChange?:(v:string)=>void}) {
+  return <label className="block space-y-1">{label}<select className="block w-full rounded-xl border p-3" name={name} required defaultValue="" onChange={e=>onChange?.(e.target.value)}><option value="" disabled>Pilih</option>{values.map(v=><option key={v}>{v}</option>)}</select></label>
+}
+export function ReviewerOnboardingForm({name,email,role,policy}:{name:string;email:string;role:ContributorRole;policy:Policy}) {
+  const [student,setStudent]=useState(false)
+  const [conflict,setConflict]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const router=useRouter()
+  const editor=role==='editor'
+  const label=editor?'Editor':'Reviewer'
+  async function submit(e:FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if(!policy || busy) return
+    const body=new FormData(e.currentTarget)
+    setBusy(true);setError('')
+    try {
+      const response=await fetch('/api/auth/reviewer-onboarding',{method:'POST',body})
+      const result=await response.json()
+      if(!response.ok) throw new Error(result.error)
+      router.replace('/pending-approval')
+    } catch(err) {setError(err instanceof Error?err.message:'Pengiriman gagal. Coba kembali.');setBusy(false)}
   }
-
-  if (success) {
-    return <Card className="w-full max-w-3xl border-none shadow-2xl"><CardContent className="flex flex-col items-center gap-5 py-12 text-center"><CheckCircle2 className="text-success" size={48} /><h2 className="text-2xl font-bold">Pengajuan berhasil dikirim</h2><p className="text-text-muted">Admin PustakaObat.id akan memeriksa identitas profesi Anda.</p></CardContent></Card>
-  }
-
-  return (
-    <Card className="w-full max-w-3xl border-none bg-surface/50 shadow-2xl backdrop-blur-xl">
-      <CardHeader className="pb-8 text-center">
-        <CardTitle className="text-3xl">Lengkapi Profil Reviewer</CardTitle>
-        <CardDescription>Google telah memverifikasi <strong>{email}</strong>. Akses reviewer tetap memerlukan persetujuan admin.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={handleSubmit(submit)} className="space-y-5">
-          {error && <div className="flex items-center gap-3 rounded-xl border border-error/20 bg-error/10 p-4 text-sm text-error" role="alert"><AlertCircle size={18} />{error}</div>}
-          <Input label="Nama Lengkap" autoComplete="name" {...register('fullName')} error={errors.fullName?.message} disabled={isSubmitting} />
-          <Input label="Email Google" value={email} readOnly disabled helperText="Email berasal dari akun Google terverifikasi dan tidak dapat diubah di sini." />
-          <Input label="Nama Institusi / Apotek" {...register('institution')} error={errors.institution?.message} disabled={isSubmitting} />
-          <div className="grid gap-4 md:grid-cols-2">
-            <Input label="Nomor Identitas Profesi / STRA" {...register('professionalLicenseNumber')} error={errors.professionalLicenseNumber?.message} disabled={isSubmitting} />
-            <Input label="Nomor SIPA (opsional)" {...register('sipaNumber')} error={errors.sipaNumber?.message} disabled={isSubmitting} />
-          </div>
-          <Input label="Nomor Telepon (opsional)" autoComplete="tel" {...register('phone')} error={errors.phone?.message} disabled={isSubmitting} />
-          <Textarea label="Pengalaman kerja di bidang apoteker" {...register('workExperience')} error={errors.workExperience?.message} disabled={isSubmitting} helperText="Jelaskan tempat kerja, posisi, tanggung jawab, dan rentang waktu." />
-          <Textarea label="Penghargaan (opsional)" {...register('awards')} error={errors.awards?.message} disabled={isSubmitting} />
-          <Textarea label="Publikasi (opsional)" {...register('publications')} error={errors.publications?.message} disabled={isSubmitting} helperText="Cantumkan judul, media/jurnal, tahun, dan tautan bila tersedia." />
-          <div className="grid gap-4 md:grid-cols-2">
-            <Input label="Link LinkedIn (opsional)" type="url" placeholder="https://linkedin.com/in/..." {...register('linkedinUrl')} error={errors.linkedinUrl?.message} disabled={isSubmitting} />
-            <Input label="Link Instagram (opsional)" type="url" placeholder="https://instagram.com/..." {...register('instagramUrl')} error={errors.instagramUrl?.message} disabled={isSubmitting} />
-          </div>
-          <Input label="Link YouTube (opsional)" type="url" placeholder="https://youtube.com/@..." {...register('youtubeUrl')} error={errors.youtubeUrl?.message} disabled={isSubmitting} />
-          <Input label="CV (PDF, maksimal 5 MB)" type="file" accept="application/pdf,.pdf" required disabled={isSubmitting} onChange={(event) => setCvFile(event.target.files?.[0] || null)} />
-          <label className="flex items-start gap-3 rounded-2xl border border-border bg-surface-2/50 p-4 text-sm text-text">
-            <input type="checkbox" className="mt-1 h-4 w-4 accent-primary" {...register('termsAccepted')} disabled={isSubmitting} />
-            <span>Saya menyetujui <Link href="/terms" target="_blank" className="font-bold text-primary underline">Terms & Conditions</Link> versi {CURRENT_TERMS_VERSION}.</span>
-          </label>
-          {errors.termsAccepted && <p className="text-sm font-medium text-error">{errors.termsAccepted.message}</p>}
-          <Button type="submit" className="h-12 w-full" disabled={isSubmitting}>{isSubmitting ? <><Loader2 className="animate-spin" size={18} />Mengirim pengajuan...</> : 'Ajukan Pendaftaran Reviewer'}</Button>
-        </form>
-      </CardContent>
-    </Card>
-  )
+  return <form onSubmit={submit} className="w-full max-w-2xl space-y-5 rounded-3xl bg-surface p-7 shadow">
+    <h1 className="font-serif text-3xl">Pendaftaran {label}</h1>
+    <p>Email terverifikasi: {email}. Admin memeriksa pengajuan sebelum mengaktifkan akses.</p>
+    <p>{editor?'Kontribusi bersifat sukarela dan tidak memengaruhi nilai akademik. Editor menyusun draf di bawah supervisi.':'Admin memeriksa kualifikasi apoteker dan izin publikasi profil secara terpisah.'}</p>
+    <p><a href="/ketentuan/v1/kontributor.txt" target="_blank" className="underline">Ketentuan kontributor v1.0</a> · <a href={'/ketentuan/v1/'+role+'.txt'} target="_blank" className="underline">Perjanjian {label} v1.0</a></p>
+    {policy?<details><summary>Pemberitahuan privasi {policy.privacy.version}</summary><p className="whitespace-pre-wrap">{policy.privacy.notice}</p></details>:<p role="status">Pengajuan akan dibuka setelah pengelola mengesahkan pemberitahuan privasi kontributor.</p>}
+    <fieldset disabled={!policy || busy} className="space-y-5">
+    <input type="hidden" name="role" value={role}/><input type="hidden" name="policyId" value={policy?.id || ''}/>
+    <Input name="fullName" label="Nama lengkap" defaultValue={name} required maxLength={150}/>
+    <Input name="institution" label="Institusi / program studi" required maxLength={200}/>
+    <Input name="phone" label="WhatsApp untuk koordinasi (opsional)" maxLength={30}/>
+    {editor?<><Select name="editorType" label="Status Editor" values={['Mahasiswa Farmasi','Apoteker','Tenaga kefarmasian lain','Lainnya']} onChange={v=>setStudent(v==='Mahasiswa Farmasi')}/>
+    {student&&<Select name="semester" label="Semester" values={['1','2','3','4','5','6','7','8','Lainnya']}/>}
+    <Input name="interests" label="Pengalaman atau bidang minat (opsional)"/></>:<>
+    <Select name="registrationStatus" label="Status profesi" values={['Aktif','Dalam proses pembaruan','Tidak aktif','Perlu klarifikasi']}/>
+    <Input name="authority" label="Lembaga dan negara registrasi" required/><Input name="professionalLicenseNumber" label="Nomor registrasi profesi (internal)" required minLength={4}/>
+    <Input name="reviewScope" label="Kompetensi dan batas lingkup review" required/><Input name="workExperience" label="Pengalaman kerja (minimal 20 karakter)" minLength={20} required/>
+    <details className="space-y-3"><summary>Informasi profesional tambahan (opsional, internal)</summary>
+    <Input name="sipaNumber" label="Nomor SIPA"/><Input name="awards" label="Penghargaan"/><Input name="publications" label="Publikasi pilihan"/>
+    <Input name="linkedinUrl" type="url" label="LinkedIn (HTTPS)"/><Input name="instagramUrl" type="url" label="Instagram (HTTPS)"/><Input name="youtubeUrl" type="url" label="YouTube (HTTPS)"/></details>
+    <Input name="cv" type="file" accept="application/pdf" label="CV privat (PDF, maksimal 5 MB)" required/>
+    <h2 className="font-serif text-2xl">Profil profesional</h2>
+    <Input name="displayName" label="Nama tampil dan gelar" required/><Input name="roleTitle" label="Jabatan" required/>
+    <Input name="affiliation" label="Afiliasi untuk ditampilkan" required/>
+    <label className="block">Biografi profesional (80–150 kata)<textarea className="block w-full rounded-xl border p-3" name="bio" required rows={5}/></label>
+    <Input name="education" label="Pendidikan, bidang dan institusi" required/><Input name="expertise" label="Keahlian" required/>
+    <Input name="disclosure" label="Deklarasi konflik untuk profil publik" required/>
+    <label className="block">Izin publikasi profil <select name="profilePermission" defaultValue="private"><option value="private">Belum setuju</option><option value="preview">Minta pratinjau dan persetujuan akhir</option><option value="publish">Setuju setelah verifikasi Admin</option></select></label>
+    <label><input type="checkbox" name="attribution" value="yes"/> Izinkan nama dan profil ditautkan pada bagian yang saya tinjau.</label>
+    </>}
+    <Select name="coi" label="Konflik kepentingan (internal)" values={['Tidak ada yang diketahui','Ada','Perlu diskusi']} onChange={v=>setConflict(v!=='Tidak ada yang diketahui')}/>
+    {conflict&&<Input name="coiDetail" label="Uraian konflik atau permintaan diskusi privat" required/>}
+    {Object.entries({accuracy:'Saya menyatakan data benar dan akan melaporkan perubahan.',termsAccepted:'Saya memahami dan menyetujui Ketentuan Kontributor v1.0.',agreementAccepted:'Saya memahami dan menyetujui Perjanjian '+label+' v1.0.',privacyRead:'Saya telah membaca pemberitahuan privasi.',duties:editor?'Saya memahami bahwa draf harus ditinjau apoteker dan disetujui Admin sebelum publikasi.':'Saya akan mengungkap konflik kepentingan, meninjau sesuai kompetensi dan melaporkan perubahan kredensial.'}).map(([k,v])=><label key={k} className="flex items-start gap-3"><input className="mt-1" type="checkbox" name={k} value="true" required/>{v}</label>)}
+    <Button type="submit" disabled={!policy || busy}>{busy?'Mengirim…':'Ajukan registrasi'}</Button></fieldset>
+    {error&&<p role="alert" className="text-error">{error}</p>}<a className="underline" href="/register">Kembali ke pilihan peran</a>
+  </form>
 }

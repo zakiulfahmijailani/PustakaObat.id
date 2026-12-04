@@ -116,9 +116,11 @@ describe('Neon authentication security helpers', () => {
     expect(bootstrap).not.toContain('INSERT INTO public.users')
     expect(bootstrap).not.toContain('INSERT INTO public.accounts')
     expect(bootstrap).not.toContain('INSERT INTO public.sessions')
-    expect(onboarding).toContain("'reviewer'::public.user_role, false, 'pending_review'")
+    expect(onboarding).toContain("$4::public.user_role,false,'pending_review'")
+    expect(onboarding).toContain('contributorSchema.safeParse')
     expect(adminUsers).toContain("session.activeRole !== 'admin'")
-    expect(adminUsers).toContain("WHERE id = $1 AND role::text = 'reviewer'")
+    expect(adminUsers).toContain("role::text = 'editor'")
+    expect(adminUsers).toContain("r.profile_id=profiles.id and r.role='editor'")
   })
 
   it('keeps Admin Management server-controlled and reviewer-safe', () => {

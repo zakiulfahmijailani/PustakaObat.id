@@ -18,6 +18,7 @@ const contentSecurityPolicy = [
 ].join('; ')
 
 const nextConfig: NextConfig = {
+  outputFileTracingIncludes: { '/api/editor/guides/*': ['./resources/editor/*.pdf'], '/api/auth/reviewer-onboarding': ['./public/ketentuan/v1/*.txt'], '/editor/register/complete': ['./public/ketentuan/v1/*.txt'], '/reviewer/register/complete': ['./public/ketentuan/v1/*.txt'] },
   images: {
     remotePatterns: [
       {

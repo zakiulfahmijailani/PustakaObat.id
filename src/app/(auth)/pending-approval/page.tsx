@@ -37,7 +37,7 @@ export default function PendingApprovalPage() {
               <div className="p-4 rounded-2xl bg-surface-2 border border-border flex gap-4 text-sm leading-relaxed text-text">
                 <ShieldAlert className="text-primary shrink-0" size={20} />
                 <p>
-                  Untuk memastikan integritas informasi obat, setiap akun Apoteker Reviewer harus diperiksa secara manual oleh Admin PustakaObat.id.
+                  Untuk memastikan integritas informasi obat, setiap akun kontributor harus diperiksa secara manual oleh Admin PustakaObat.id.
                 </p>
               </div>
               
