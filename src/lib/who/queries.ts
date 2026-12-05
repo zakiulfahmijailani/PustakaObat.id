@@ -17,7 +17,6 @@ export interface PublicMonographSummary {
   summary: string | null
   published_at: string | null
   updated_at: string
-  publisher_name: string | null
   reviewer_name: string | null
   reviewer_slug: string | null
   reviewer_license: string | null
@@ -188,7 +187,6 @@ export async function getPublicLocalDrugBySlug(slug: string) {
         left(indication.content, 320) as summary,
         d.published_at,
         d.updated_at,
-        publisher.full_name as publisher_name,
         pp.display_name as reviewer_name,
         pp.slug as reviewer_slug,
         pp.registration_number as reviewer_license,
@@ -197,7 +195,6 @@ export async function getPublicLocalDrugBySlug(slug: string) {
         coalesce(section_stats.is_complete_core, false) as is_complete_core
       from public.drugs d
       left join public.monograph_publications mp on mp.drug_id = d.id
-      left join public.profiles publisher on publisher.id = mp.published_by
       left join lateral (
         select content
         from public.drug_monograph_sections
@@ -302,7 +299,6 @@ export async function getPublicLocalDrugs(searchQuery?: string) {
         left(indication.content, 320) as summary,
         d.published_at,
         d.updated_at,
-        publisher.full_name as publisher_name,
         pp.display_name as reviewer_name,
         pp.slug as reviewer_slug,
         pp.registration_number as reviewer_license,
@@ -311,7 +307,6 @@ export async function getPublicLocalDrugs(searchQuery?: string) {
         coalesce(section_stats.is_complete_core, false) as is_complete_core
       from public.drugs d
       left join public.monograph_publications mp on mp.drug_id = d.id
-      left join public.profiles publisher on publisher.id = mp.published_by
       left join lateral (
         select content
         from public.drug_monograph_sections

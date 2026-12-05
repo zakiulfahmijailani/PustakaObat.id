@@ -136,9 +136,9 @@ export default async function DrugDetailPage({ params }: { params: Promise<{ slu
                 <>Diterbitkan melalui alur editorial dan verifikasi PustakaObat.id{reviewedAt ? ` pada ${reviewedAt}` : ''}.</>
               )}
             </p>
-            {(localDrug.publisher_name || publishedAt) && (
+            {publishedAt && (
               <p className="text-xs text-text-muted">
-                Diterbitkan ke pustaka oleh Admin{localDrug.publisher_name ? ` (${localDrug.publisher_name})` : ''}{publishedAt ? ` pada ${publishedAt}` : ''}.
+                Diterbitkan pada {publishedAt}.
               </p>
             )}
           </div>
@@ -230,10 +230,10 @@ export default async function DrugDetailPage({ params }: { params: Promise<{ slu
                       </dd>
                     </>
                   )}
-                  {(localDrug.publisher_name || publishedAt) && (
+                  {publishedAt && (
                     <>
-                      <dt className="font-semibold text-text">Admin penerbit</dt>
-                      <dd className="text-text-muted">{localDrug.publisher_name || 'Admin PustakaObat.id'}{publishedAt ? ` · ${publishedAt}` : ''}</dd>
+                      <dt className="font-semibold text-text">Tanggal penerbitan</dt>
+                      <dd className="text-text-muted">{publishedAt}</dd>
                     </>
                   )}
                   <dt className="font-semibold text-text">Pembaruan terakhir</dt><dd className="text-text-muted">{formatDate(localDrug.updated_at)}</dd>
