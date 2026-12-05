@@ -168,6 +168,18 @@ export async function getPublicWhoMedicineBySlug(slug: string) {
   }
 }
 
+export async function getWithdrawnMonographName(slug: string) {
+  if (!isNeonConfigured()) return null
+  const [row] = await queryNeon<{ name: string }>(
+    `select d.name from public.drugs d
+     join public.audit_logs a on a.resource_id = d.id
+     where d.status = 'archived' and a.resource_type = 'drug'
+       and a.action = 'WITHDRAW_PUBLIC_MONOGRAPH' and a.metadata->>'slug' = $1
+     limit 1`, [slug],
+  )
+  return row?.name ?? null
+}
+
 export async function getPublicLocalDrugBySlug(slug: string) {
   if (!isNeonConfigured()) return null
   try {

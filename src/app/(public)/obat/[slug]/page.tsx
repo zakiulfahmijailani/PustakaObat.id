@@ -6,7 +6,7 @@ import { PrintMonographButton } from '@/components/drug/PrintMonographButton'
 import { RichTextContent } from '@/components/editor/RichTextContent'
 import { Badge } from '@/components/ui/Badge'
 import { AWARE_DESCRIPTIONS, VERIFICATION_LABELS, WHO_BPOM_DISCLAIMER } from '@/lib/who/constants'
-import { displayMedicineName, getPublicLocalDrugBySlug, getPublicWhoMedicineBySlug } from '@/lib/who/queries'
+import { displayMedicineName, getPublicLocalDrugBySlug, getPublicWhoMedicineBySlug, getWithdrawnMonographName } from '@/lib/who/queries'
 
 export const dynamic = 'force-dynamic'
 
@@ -55,7 +55,17 @@ export default async function DrugDetailPage({ params }: { params: Promise<{ slu
   ])
   const medicine = whoResult.medicine
 
-  if (!localDrug && !medicine) notFound()
+  if (!localDrug && !medicine) {
+    const withdrawnName = await getWithdrawnMonographName(slug)
+    if (!withdrawnName) notFound()
+    return (
+      <main className="container mx-auto max-w-3xl space-y-5 px-6 py-12">
+        <Link href="/obat" className="text-primary underline">Kembali ke pustaka</Link>
+        <h1 className="font-serif text-4xl">{withdrawnName}</h1>
+        <p>Monografi {withdrawnName} sedang diperbarui. Informasi sebelumnya telah ditarik. Bagian yang telah ditinjau apoteker akan ditampilkan di halaman ini setelah diterbitkan.</p>
+      </main>
+    )
+  }
 
   if (localDrug) {
     const requiredSections = ['indication', 'dosage', 'side_effects', 'contraindication', 'warnings']
